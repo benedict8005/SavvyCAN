@@ -67,8 +67,10 @@ qint64 timestampMicroseconds(const quint8 *data, quint16 headerVersion)
     if (headerVersion != 1 && headerVersion != 2) return 0;
     quint32 flags = readU32(data + 16);
     quint64 timestamp = readU64(data + 24);
-    if (flags == 1) return static_cast<qint64>(timestamp / 100ULL);
-    return static_cast<qint64>(timestamp / 1000ULL);
+    // Round to the nearest microsecond: a writer that converts seconds to nanoseconds
+    // through a float stores 1.005 s as 1004999999 ns, which must read back as 1.005 s.
+    if (flags == 1) return static_cast<qint64>((timestamp + 50ULL) / 100ULL);
+    return static_cast<qint64>((timestamp + 500ULL) / 1000ULL);
 }
 
 void setFrame(CANFrame &frame, quint32 id, bool extended, bool remote, quint8 bus,
