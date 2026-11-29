@@ -15,6 +15,7 @@
 #include "tst_legacybus.h"
 #include "tst_logreader.h"
 #include "tst_largelog.h"
+#include "tst_syntheticsweep.h"
 #include "tst_loaderformat.h"
 
 
@@ -43,6 +44,7 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestLegacyBus());
    ASSERT_TEST(new TestLogReader());
    ASSERT_TEST(new TestLargeLog());
+   ASSERT_TEST(new TestSyntheticSweep());
    ASSERT_TEST(new TestLoaderFormat());
 
    return status;

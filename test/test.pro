@@ -47,6 +47,7 @@ HEADERS += \
     tst_legacybus.h \
     tst_logreader.h \
     tst_largelog.h \
+    tst_syntheticsweep.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \

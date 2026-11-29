@@ -83,6 +83,16 @@ void setFrame(CANFrame &frame, quint32 id, bool extended, bool remote, quint8 bu
     frame.setTimeStamp(QCanBusFrame::TimeStamp(0, timestamp));
 }
 
+// CAN FD flags: the older object keeps them in fdFlags (bit 0 FD, bit 1 BRS, bit 2 ESI),
+// the 64-byte object in its 32-bit flags (bits 12, 13 and 14).
+void setFdFlags(CANFrame &frame, bool fd, bool brs, bool esi)
+{
+    if (!fd) return;
+    frame.setFlexibleDataRateFormat(true);
+    frame.setBitrateSwitch(brs);
+    frame.setErrorStateIndicator(esi);
+}
+
 bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArray *tail)
 {
     if (!frames || !tail) return false;
@@ -158,6 +168,8 @@ bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArra
             setFrame(frame, canObject.id, (canObject.id & 0x80000000ull) != 0,
                      (canObject.flags & BLF_REMOTE_FLAG) != 0, canObject.channel,
                      payload, timestamp, true);
+            setFdFlags(frame, (canObject.fdFlags & 0x01) != 0, (canObject.fdFlags & 0x02) != 0,
+                       (canObject.fdFlags & 0x04) != 0);
             frames->append(frame);
         }
         else if (objectType == BLF_CAN_FD_MSG64)
@@ -173,6 +185,8 @@ bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArra
                      (canObject.frameId & 0x80000000ull) != 0,
                      (canObject.flags & 0x10) != 0, canObject.channel,
                      payload, timestamp, canObject.dir == 0);
+            setFdFlags(frame, (canObject.flags & 0x1000) != 0, (canObject.flags & 0x2000) != 0,
+                       (canObject.flags & 0x4000) != 0);
             frames->append(frame);
         }
 
