@@ -70,6 +70,7 @@ private slots:
         QTest::newRow("j1939") << "j1939/j1939_transport.asc" << "j1939/j1939_transport_candump.log";
         QTest::newRow("jitter") << "jitter/jitter.asc" << "jitter/jitter_candump.log";
         QTest::newRow("reverse") << "reverse/reverse.asc" << "reverse/reverse_candump.log";
+        QTest::newRow("errors") << "errors/errors.asc" << "errors/errors_candump.log";
     }
     void copiesOfTheSameCaptureAgree()
     {
@@ -86,8 +87,48 @@ private slots:
             QVERIFY2(x.frameId() == y.frameId(), qPrintable(QString("id of frame %1").arg(i)));
             QVERIFY2(x.hasExtendedFrameFormat() == y.hasExtendedFrameFormat(), qPrintable(QString("ext of frame %1").arg(i)));
             QVERIFY2(x.hasFlexibleDataRateFormat() == y.hasFlexibleDataRateFormat(), qPrintable(QString("fd of frame %1").arg(i)));
-            QVERIFY2(x.payload() == y.payload(), qPrintable(QString("data of frame %1").arg(i)));
+            // an ASC error frame has no data, a candump one carries eight zero bytes
+            if (x.frameType() != QCanBusFrame::ErrorFrame)
+                QVERIFY2(x.payload() == y.payload(), qPrintable(QString("data of frame %1").arg(i)));
+            QVERIFY2(x.frameType() == y.frameType(), qPrintable(QString("type of frame %1").arg(i)));
         }
+    }
+
+    void errorFramesMatchTruth_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("asc") << "errors/errors.asc";
+        QTest::newRow("candump") << "errors/errors_candump.log";
+    }
+    void errorFramesMatchTruth()
+    {
+        QFETCH(QString, file);
+        const QJsonObject t = truth("errors");
+        const LogReader::Result r = LogReader::readFile(data(file));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
+
+        // error frames, in the order they were logged, with the time of each
+        QList<qint64> errorTimes;
+        int normal = 0;
+        for (const CANFrame &f : r.frames)
+        {
+            if (f.frameType() == QCanBusFrame::ErrorFrame) errorTimes.append(micros(f));
+            else normal++;
+        }
+        QCOMPARE(normal, t.value("normal_frames").toInt());
+        QCOMPARE(errorTimes.size(), t.value("error_frames").toInt());
+
+        // every burst starts 0.5 ms after its start time and its frames are 1 ms apart
+        QList<qint64> expected;
+        const QJsonArray bursts = t.value("bursts").toArray();
+        for (const QJsonValue &b : bursts)
+        {
+            const qint64 start = qRound64(b.toObject().value("start_s").toDouble() * 1000000.0) + 500;
+            for (int i = 0; i < b.toObject().value("frames").toInt(); i++)
+                expected.append(start + i * 1000);
+        }
+        QCOMPARE(errorTimes, expected);
     }
 
     void canFdListMatchesTruthInCandumpAndBlf_data()

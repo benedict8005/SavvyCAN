@@ -73,7 +73,10 @@ bool parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         *error = "bad ID length";
         return false;
     }
-    const quint32 id = idText.toUInt(nullptr, 16);
+    quint32 id = idText.toUInt(nullptr, 16);
+    // SocketCAN marks an error frame with bit 29 of the id; the other bits then describe the error
+    const bool errorFrame = (id & 0x20000000U) != 0;
+    if (errorFrame) id &= 0x1FFFFFFFU;
     if (id > 0x1FFFFFFF)
     {
         *error = "ID too large";
@@ -127,8 +130,9 @@ bool parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     CANFrame result;
     result.bus = bus;
     result.setFrameId(id);
-    result.setExtendedFrameFormat(idText.size() == 8);
-    result.setFrameType(remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
+    result.setExtendedFrameFormat(idText.size() == 8 && !errorFrame);
+    result.setFrameType(errorFrame ? QCanBusFrame::ErrorFrame
+                        : remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
     result.setFlexibleDataRateFormat(fd);
     result.setBitrateSwitch(brs);
     result.setErrorStateIndicator(esi);

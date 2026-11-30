@@ -30,7 +30,7 @@ static bool isHeaderOrEvent(const QByteArray &line)
                                      "Begin ", "End ", "begin ", "end "};
     for (const char *prefix : prefixes)
         if (line.startsWith(prefix)) return true;
-    static const char *events[] = {"Start of measurement", "ErrorFrame", "Statistic:", "TriggerBlock"};
+    static const char *events[] = {"Start of measurement", "Statistic:", "TriggerBlock"};
     for (const char *event : events)
         if (line.contains(event)) return true;
     return false;
@@ -47,6 +47,24 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     {
         *error = "no structure";
         return Bad;
+    }
+
+    // "<time> <channel> ErrorFrame ...": the bus saw an error, there is no id or data
+    if (tokens.size() >= 3 && tokens[2].startsWith("ErrorFrame"))
+    {
+        bool channelOk = false;
+        const int errorChannel = tokens[1].toInt(&channelOk);
+        if (!channelOk || errorChannel < 0)
+        {
+            *error = "bad channel";
+            return Bad;
+        }
+        CANFrame errorFrame;
+        errorFrame.bus = errorChannel;
+        errorFrame.setFrameType(QCanBusFrame::ErrorFrame);
+        errorFrame.setTimeStamp(QCanBusFrame::TimeStamp::fromMicroSeconds(qRound64(seconds * 1000000.0)));
+        *frame = errorFrame;
+        return Frame;
     }
 
     const bool fd = tokens[1] == "CANFD";
