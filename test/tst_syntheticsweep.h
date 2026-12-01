@@ -99,6 +99,7 @@ private slots:
         QTest::addColumn<QString>("file");
         QTest::newRow("asc") << "errors/errors.asc";
         QTest::newRow("candump") << "errors/errors_candump.log";
+        QTest::newRow("blf") << "errors/errors.blf";
     }
     void errorFramesMatchTruth()
     {

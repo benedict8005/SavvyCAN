@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QString>
 #include <QtEndian>
+#include <cstddef>
 #include <cstring>
 
 #define BLF_REMOTE_FLAG 0x80
@@ -157,6 +158,23 @@ bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArra
             setFrame(frame, canObject.id, (canObject.id & 0x80000000ull) != 0,
                      (canObject.flags & BLF_REMOTE_FLAG) != 0, canObject.channel,
                      payload, timestamp, true);
+            frames->append(frame);
+        }
+        else if (objectType == BLF_ERROR_EXT)
+        {
+            // CAN error frame with extended information; the id keeps the SocketCAN-style
+            // flag bits of the writer, which setFrame() drops like it does for data frames
+            const qint64 errorSize = qint64(offsetof(struct BLF_ERROR_EXT, data));
+            if (payloadSize < errorSize) return false;
+            struct BLF_ERROR_EXT errorObject;
+            memset(&errorObject, 0, sizeof(errorObject));
+            memcpy(&errorObject, bytes + payloadOffset, qMin<qint64>(payloadSize, sizeof(errorObject)));
+            const int dataBytes = qMin<qint64>(qMin<int>(errorObject.dlc, 8), payloadSize - errorSize);
+            QByteArray payload(reinterpret_cast<const char *>(bytes + payloadOffset + errorSize), dataBytes);
+            CANFrame frame;
+            setFrame(frame, errorObject.id, false, false, errorObject.channel,
+                     payload, timestamp, true);
+            frame.setFrameType(QCanBusFrame::ErrorFrame);
             frames->append(frame);
         }
         else if (objectType == BLF_CAN_FD_MSG)
