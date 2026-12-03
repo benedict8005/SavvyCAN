@@ -71,6 +71,12 @@ SOURCES += main.cpp\
     framesenderwindow.cpp \
     framefileio.cpp \
     ingest/logformat.cpp \
+    ingest/candumpparser.cpp \
+    ingest/ascparser.cpp \
+    ingest/trcparser.cpp \
+    ingest/csvparser.cpp \
+    ingest/gvretparser.cpp \
+    ingest/logreader.cpp \
     mainsettingsdialog.cpp \
     scriptingwindow.cpp \
     scriptcontainer.cpp \
@@ -166,6 +172,12 @@ HEADERS  += mainwindow.h \
     can_trigger_structs.h \
     framefileio.h \
     ingest/logformat.h \
+    ingest/candumpparser.h \
+    ingest/ascparser.h \
+    ingest/trcparser.h \
+    ingest/csvparser.h \
+    ingest/gvretparser.h \
+    ingest/logreader.h \
     config.h \
     mainsettingsdialog.h \
     scriptingwindow.h \

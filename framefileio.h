@@ -33,6 +33,12 @@ public:
     static QString detectedFormatMessage(const QString &filename);
     //The message for the file most recently picked in loadFrameFile(), empty if none or not recognised.
     static QString lastFormatMessage();
+    //The bad lines found by the most recent autoDetectLoadFile(), as one line of text
+    //("4 problems: line 11: bad hex ID; ..."). Empty when there were none or the file was
+    //read by one of the older loaders, which do not report lines.
+    static QString lastLoadProblems();
+    //Shows lastLoadProblems() in a warning box. Does nothing when it is empty.
+    static void showLoadProblems(QWidget *parent);
     static bool saveFrameFile(QString &, const QVector<CANFrame>*);
 
     //These do the actual loading and saving and can be used directly if you'd prefer

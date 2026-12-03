@@ -2,6 +2,9 @@
 #define TST_LOADERFORMAT_H
 
 #include <QtTest>
+#include <QJsonArray>
+#include <QJsonDocument>
+#include <QJsonObject>
 #include "framefileio.h"
 #include "ingest/logformat.h"
 
@@ -36,6 +39,50 @@ private slots:
         // candump content stored under a .dat name
         QCOMPARE(FrameFileIO::detectedFormatMessage(data("malformed/wrong_extension.dat")),
                  QString("Found format: ") + LogFormat::name(LogFormat::Candump));
+    }
+
+    void badCandumpLinesAreReported()
+    {
+        QFile truthFile(data("malformed/truth.json"));
+        QVERIFY(truthFile.open(QIODevice::ReadOnly));
+        const QJsonObject truth = QJsonDocument::fromJson(truthFile.readAll()).object()
+                                      .value("garbage.log").toObject();
+        const QJsonArray lines = truth.value("bad_line_numbers").toArray();
+        const QJsonArray reasons = truth.value("problems").toArray();
+        QStringList expected;
+        for (int i = 0; i < lines.size(); i++)
+            expected << QString("line %1: %2").arg(lines[i].toInt()).arg(reasons[i].toString());
+
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("malformed/garbage.log"), &frames));
+        QCOMPARE(frames.size(), truth.value("valid_frames").toInt());
+        QCOMPARE(FrameFileIO::lastLoadProblems(),
+                 QString("%1 problems: ").arg(lines.size()) + expected.join("; "));
+    }
+
+    void cleanLoadClearsEarlierProblems()
+    {
+        QVector<CANFrame> bad;
+        FrameFileIO::autoDetectLoadFile(data("malformed/garbage.log"), &bad);
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("malformed/wrong_extension.dat"), &frames));
+        QCOMPARE(frames.size(), 100); // malformed/truth.json
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
+    }
+
+    void expandedCandumpStillLoads()
+    {
+        // the long "candump" screen format is only understood by the older loader
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        file.write("(1.500000) can1 7A8 [8] F4 DC D1 83 0E 02 00 00\n"
+                   "(1.600000) can1 7A8 [2] 01 02\n");
+        file.close();
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(file.fileName(), &frames));
+        QCOMPARE(frames.size(), 2);
+        QCOMPARE(frames[1].payload(), QByteArray::fromHex("0102"));
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
     }
 
     void unknownOrMissingGivesNoMessage()

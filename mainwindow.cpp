@@ -1221,6 +1221,7 @@ void MainWindow::handleDroppedFile(const QString &filename)
 
         updateFileStatus();
         emit framesUpdated(-1);
+        FrameFileIO::showLoadProblems(this);
     }
 }
 
