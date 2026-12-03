@@ -181,7 +181,7 @@ Result parseData(const QByteArray &content)
         frame.setFlexibleDataRateFormat(fd);
         frame.setBitrateSwitch(type == "FB" || type == "BI");
         frame.setPayload(payload);
-        frame.setTimeStamp(QCanBusFrame::TimeStamp::fromMicroSeconds(qRound64(millis * 1000.0)));
+        frame.setTimeStamp(QCanBusFrame::TimeStamp(0, qRound64(millis * 1000.0)));
         frame.isReceived = direction == "Rx";
         result.frames.append(frame);
     }

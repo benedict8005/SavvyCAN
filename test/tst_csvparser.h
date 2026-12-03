@@ -46,6 +46,14 @@ private slots:
         QCOMPARE(result.frames[3].timeStamp().microSeconds(), qint64(3000));
     }
 
+    void timesOverOneSecondStayWholeInMicroseconds()
+    {
+        const CsvParser::Result result = CsvParser::parseData("time,id,data\n12.000345,100,00\n");
+        QCOMPARE(result.frames.size(), 1);
+        QCOMPARE(result.frames[0].timeStamp().seconds(), qint64(0));
+        QCOMPARE(result.frames[0].timeStamp().microSeconds(), qint64(12000345));
+    }
+
     void badRowsGetTheirOwnReason()
     {
         const QByteArray csv =

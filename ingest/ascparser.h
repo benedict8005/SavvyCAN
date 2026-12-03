@@ -18,6 +18,7 @@
 // as "Start of measurement" are skipped. Blank lines are skipped. Every other line that is
 // not a frame is reported with its 1-based line number instead of being dropped silently.
 // The channel number in the file is kept as the bus number.
+// As in the rest of SavvyCAN, timeStamp().microSeconds() holds the whole time and seconds() is 0.
 namespace AscParser
 {
     struct LineError

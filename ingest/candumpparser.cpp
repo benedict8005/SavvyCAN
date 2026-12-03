@@ -137,7 +137,7 @@ bool parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     result.setBitrateSwitch(brs);
     result.setErrorStateIndicator(esi);
     result.setPayload(payload);
-    result.setTimeStamp(QCanBusFrame::TimeStamp::fromMicroSeconds(qRound64(seconds * 1000000.0)));
+    result.setTimeStamp(QCanBusFrame::TimeStamp(0, qRound64(seconds * 1000000.0)));
     result.isReceived = !(tokens.size() > 3 && tokens[3] == "T");
     *frame = result;
     return true;

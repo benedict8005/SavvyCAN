@@ -20,6 +20,7 @@
 // Blank lines are skipped. Every other row that is not a frame is reported with its 1-based line
 // number. A header that lacks a required column is reported once, on the header line, and no
 // frames are read from the file.
+// As in the rest of SavvyCAN, timeStamp().microSeconds() holds the whole time and seconds() is 0.
 namespace CsvParser
 {
     struct LineError

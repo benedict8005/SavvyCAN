@@ -8,9 +8,11 @@
 #include "ingest/trcparser.h"
 #include "ingest/gvretparser.h"
 
-// The new parsers must give every frame the same bus number as the readers that
-// SavvyCAN already uses, so that databases, filters and saved projects that refer to
-// a bus keep working. Each test loads the same file both ways and compares frame by frame.
+// The new parsers must give every frame the same bus number and time stamp as the readers
+// that SavvyCAN already uses, so that databases, filters and saved projects that refer to
+// a bus keep working and the frame list shows the same times. SavvyCAN keeps the whole
+// time in microSeconds() and leaves seconds() at zero. Each test loads the same file both
+// ways and compares frame by frame.
 class TestLegacyBus : public QObject
 {
     Q_OBJECT
@@ -20,7 +22,7 @@ class TestLegacyBus : public QObject
         return QFileInfo(QString::fromUtf8(__FILE__)).absolutePath() + "/data/synthetic/" + name;
     }
 
-    static void compareBuses(const QVector<CANFrame> &legacy, const QVector<CANFrame> &parsed)
+    static void compareFrames(const QVector<CANFrame> &legacy, const QVector<CANFrame> &parsed)
     {
         QVERIFY(!legacy.isEmpty());
         QCOMPARE(parsed.size(), legacy.size());
@@ -30,6 +32,14 @@ class TestLegacyBus : public QObject
                 QFAIL(qPrintable(QString("frame %1: bus %2 id %3, legacy bus %4 id %5")
                     .arg(i).arg(parsed[i].bus).arg(parsed[i].frameId())
                     .arg(legacy[i].bus).arg(legacy[i].frameId())));
+            // the older readers cut off the fraction of a microsecond, the parsers round it
+            const qint64 difference = parsed[i].timeStamp().microSeconds()
+                                      - legacy[i].timeStamp().microSeconds();
+            if (parsed[i].timeStamp().seconds() != 0 || qAbs(difference) > 1)
+                QFAIL(qPrintable(QString("frame %1: time %2 s %3 us, legacy %4 us")
+                    .arg(i).arg(parsed[i].timeStamp().seconds())
+                    .arg(parsed[i].timeStamp().microSeconds())
+                    .arg(legacy[i].timeStamp().microSeconds())));
         }
     }
 
@@ -40,7 +50,7 @@ private slots:
         QVERIFY(FrameFileIO::loadCanalyzerASC(data("classic/sample.asc"), &legacy));
         const AscParser::Result parsed = AscParser::parseFile(data("classic/sample.asc"));
         QVERIFY(parsed.errors.isEmpty());
-        compareBuses(legacy, parsed.frames);
+        compareFrames(legacy, parsed.frames);
         // channels 1 to 3 in the file are buses 1 to 3, not 0 to 2
         QCOMPARE(parsed.frames[0].bus, 1);
     }
@@ -51,7 +61,7 @@ private slots:
         QVERIFY(FrameFileIO::loadCanDumpFile(data("classic/sample_candump.log"), &legacy));
         const CandumpParser::Result parsed = CandumpParser::parseFile(data("classic/sample_candump.log"));
         QVERIFY(parsed.errors.isEmpty());
-        compareBuses(legacy, parsed.frames);
+        compareFrames(legacy, parsed.frames);
         // can0, can1, can2 are buses 0, 1, 2
         QCOMPARE(parsed.frames[0].bus, 0);
     }
@@ -62,7 +72,7 @@ private slots:
         QVERIFY(FrameFileIO::loadPCANFile(data("classic/sample_channel1.trc"), &legacy));
         const TrcParser::Result parsed = TrcParser::parseFile(data("classic/sample_channel1.trc"));
         QVERIFY(parsed.errors.isEmpty());
-        compareBuses(legacy, parsed.frames);
+        compareFrames(legacy, parsed.frames);
         QCOMPARE(parsed.frames[0].bus, 1);
     }
 
@@ -83,7 +93,7 @@ private slots:
         QVERIFY(FrameFileIO::loadNativeCSVFile(file.fileName(), &legacy));
         const GvretParser::Result parsed = GvretParser::parseData(csv);
         QVERIFY(parsed.errors.isEmpty());
-        compareBuses(legacy, parsed.frames);
+        compareFrames(legacy, parsed.frames);
         QCOMPARE(parsed.frames[3].bus, 5);
     }
 };

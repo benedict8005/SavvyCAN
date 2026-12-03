@@ -17,6 +17,7 @@
 // A line with 8 id digits is an extended id, a line with 3 digits a standard id.
 // Blank lines are skipped. Every other line that is not a frame is reported with its
 // 1-based line number instead of being dropped silently.
+// As in the rest of SavvyCAN, timeStamp().microSeconds() holds the whole time and seconds() is 0.
 namespace CandumpParser
 {
     struct LineError

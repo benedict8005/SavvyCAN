@@ -65,8 +65,8 @@ private slots:
         const CANFrame &last = result.frames.last();
         QCOMPARE(last.frameId(), quint32(0x100));
         QCOMPARE(last.payload().toHex(), QByteArray("2c1f328100000000"));
-        QCOMPARE(qint64(last.timeStamp().seconds()), qint64(9));
-        QCOMPARE(last.timeStamp().microSeconds(), qint64(990000));
+        QCOMPARE(qint64(last.timeStamp().seconds()), qint64(0));
+        QCOMPARE(last.timeStamp().microSeconds(), qint64(9990000));
     }
 
     void badHeaderIsReportedOnce()

@@ -135,7 +135,7 @@ Result parseData(const QByteArray &content)
         frame.setFrameType(remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
         frame.setFlexibleDataRateFormat(payload.size() > 8);
         frame.setPayload(remote ? QByteArray() : payload);
-        frame.setTimeStamp(QCanBusFrame::TimeStamp::fromMicroSeconds(qRound64(seconds * 1000000.0)));
+        frame.setTimeStamp(QCanBusFrame::TimeStamp(0, qRound64(seconds * 1000000.0)));
         frame.isReceived = true;
         result.frames.append(frame);
     }

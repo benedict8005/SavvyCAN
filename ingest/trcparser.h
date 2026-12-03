@@ -21,6 +21,7 @@
 // that is not a frame is reported with its 1-based line number. A file with an unknown
 // version, an unsupported version or no column line is reported once, at the line that
 // shows the problem, and no frames are read from it.
+// As in the rest of SavvyCAN, timeStamp().microSeconds() holds the whole time and seconds() is 0.
 namespace TrcParser
 {
     struct LineError

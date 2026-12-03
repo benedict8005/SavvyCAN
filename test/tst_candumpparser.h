@@ -99,8 +99,8 @@ private slots:
         QCOMPARE(result.frames[0].frameType(), QCanBusFrame::RemoteRequestFrame);
         QVERIFY(!result.frames[1].isReceived);
         QVERIFY(result.frames[1].hasExtendedFrameFormat());
-        QCOMPARE(qint64(result.frames[0].timeStamp().seconds()), qint64(1));
-        QCOMPARE(qint64(result.frames[0].timeStamp().microSeconds()), qint64(500000));
+        QCOMPARE(qint64(result.frames[0].timeStamp().seconds()), qint64(0));
+        QCOMPARE(qint64(result.frames[0].timeStamp().microSeconds()), qint64(1500000));
     }
 
     void missingFileIsNotOpened()
