@@ -13,6 +13,7 @@
 //   0.010000 1  18DA0000x Rx d 8 ...                          "x" after the id: extended id
 //   0.020000 1  100   Rx   r                                  remote frame
 //   0.005000 CANFD 1 Rx 301  0 0 9 12 5A ...                  CAN FD frame (BRS, ESI, DLC code, length, data)
+//   0.005000 CANFD 1 Rx 301  EngineData 0 0 9 12 5A ...       the same with a symbolic name
 //
 // Header lines (date, base, internal events, comments, trigger blocks) and event lines such
 // as "Start of measurement" are skipped. Blank lines are skipped. Every other line that is

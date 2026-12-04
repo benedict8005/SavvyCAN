@@ -101,6 +101,51 @@ private slots:
         }
     }
 
+    void canFdSymbolicNameIsSkipped()
+    {
+        // canfd.asc with a symbolic name written after every CAN FD id, as Vector tools
+        // do when a database is loaded, must still read back to its truth file
+        QFile file(data("canfd/canfd.asc"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QString text = QString::fromLatin1(file.readAll());
+        const QRegularExpression fdId("( CANFD +\\d+ +[RT]x +[0-9A-F]+x?)");
+        const int named = text.count(fdId);
+        text.replace(fdId, "\\1  EngineData_1");
+
+        const QJsonObject truth = json("canfd/truth.json");
+        QCOMPARE(named, truth.value("fd_frames").toInt());
+        const AscParser::Result result = AscParser::parseData(text.toLatin1());
+        QVERIFY(result.errors.isEmpty());
+        QCOMPARE(result.frames.size(), truth.value("frames").toInt());
+
+        int brs = 0, esi = 0;
+        for (const CANFrame &frame : result.frames)
+        {
+            if (frame.hasBitrateSwitch()) brs++;
+            if (frame.hasErrorStateIndicator()) esi++;
+        }
+        QCOMPARE(brs, truth.value("brs_frames").toInt());
+        QCOMPARE(esi, truth.value("esi_frames").toInt());
+
+        const QJsonArray list = truth.value("frame_list").toArray();
+        for (int i = 0; i < list.size(); i++)
+        {
+            const QJsonArray row = list[i].toArray();
+            QCOMPARE(result.frames[i].frameId(), quint32(row[2].toDouble()));
+            QCOMPARE(result.frames[i].payload().toHex(), row[6].toString().toLatin1());
+        }
+    }
+
+    void canFdSymbolicNameWithoutFlagsIsBad()
+    {
+        const AscParser::Result result = AscParser::parseData(
+            " 0.000000 CANFD 1 Rx 301 EngineData 0 x 8 8 01 02 03 04 05 06 07 08\n");
+        QVERIFY(result.frames.isEmpty());
+        QCOMPARE(result.errors.size(), 1);
+        QCOMPARE(result.errors[0].line, 1);
+        QCOMPARE(result.errors[0].message, QString("no structure"));
+    }
+
     void remoteExtendedAndDirection()
     {
         const AscParser::Result result = AscParser::parseData(

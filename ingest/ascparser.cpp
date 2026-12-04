@@ -69,8 +69,11 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
 
     const bool fd = tokens[1] == "CANFD";
     // classic: time chan id dir type [len data...]
-    // fd:      time CANFD chan dir id brs esi dlc len data... (trailing timing columns)
-    const int minimum = fd ? 9 : 5;
+    // fd:      time CANFD chan dir id [name] brs esi dlc len data... (trailing timing columns)
+    // The symbolic name is optional; a column after the id that is not a BRS flag is taken as one.
+    const auto isFlag = [](const QByteArray &text) { return text == "0" || text == "1"; };
+    const int name = (fd && tokens.size() > 5 && !isFlag(tokens[5])) ? 1 : 0;
+    const int minimum = fd ? 9 + name : 5;
     if (tokens.size() < minimum)
     {
         *error = "missing fields";
@@ -113,15 +116,20 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     int firstData = 0;
     if (fd)
     {
-        brs = tokens[5] == "1";
-        esi = tokens[6] == "1";
-        length = tokens[8].toInt(&ok);
+        if (name && !(isFlag(tokens[6]) && isFlag(tokens[7])))
+        {
+            *error = "no structure";
+            return Bad;
+        }
+        brs = tokens[5 + name] == "1";
+        esi = tokens[6 + name] == "1";
+        length = tokens[8 + name].toInt(&ok);
         if (!ok || length < 0 || length > 64)
         {
             *error = "bad FD length";
             return Bad;
         }
-        firstData = 9;
+        firstData = 9 + name;
     }
     else if (tokens[4] == "r" || tokens[4] == "R")
     {
