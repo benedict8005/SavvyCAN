@@ -11,6 +11,7 @@
 //
 //   0.003000 2  100   Rx   d 8 C0 2B 32 7E 00 00 00 00        classic data frame
 //   0.010000 1  18DA0000x Rx d 8 ...                          "x" after the id: extended id
+//                                                             (ids above 7FF are extended without it)
 //   0.020000 1  100   Rx   r                                  remote frame
 //   0.005000 CANFD 1 Rx 301  0 0 9 12 5A ...                  CAN FD frame (BRS, ESI, DLC code, length, data)
 //   0.005000 CANFD 1 Rx 301  EngineData 0 0 9 12 5A ...       the same with a symbolic name

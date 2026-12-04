@@ -95,8 +95,8 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         *error = "no structure";
         return Bad;
     }
-    const bool extended = idText.endsWith('x') || idText.endsWith('X');
-    if (extended) idText.chop(1);
+    const bool marked = idText.endsWith('x') || idText.endsWith('X');
+    if (marked) idText.chop(1);
     if (!isHex(idText) || idText.size() > 8)
     {
         *error = "bad hex ID";
@@ -108,6 +108,8 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         *error = "ID too large";
         return Bad;
     }
+    // some writers leave the "x" off; an id that does not fit in 11 bits is extended anyway
+    const bool extended = marked || id > 0x7FF;
 
     bool remote = false;
     bool brs = false;

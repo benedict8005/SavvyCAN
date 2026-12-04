@@ -146,6 +146,22 @@ private slots:
         QCOMPARE(result.errors[0].message, QString("no structure"));
     }
 
+    void longIdWithoutMarkIsExtended()
+    {
+        const AscParser::Result result = AscParser::parseData(
+            " 0.001000 1 18DA0000 Rx d 1 AA\n"
+            " 0.002000 CANFD 1 Rx 800 0 0 1 1 BB\n"
+            " 0.003000 1 7FF Rx d 1 CC\n"
+            " 0.004000 1 123x Rx d 1 DD\n");
+        QVERIFY(result.errors.isEmpty());
+        QCOMPARE(result.frames.size(), 4);
+        QVERIFY(result.frames[0].hasExtendedFrameFormat());
+        QCOMPARE(result.frames[0].frameId(), quint32(0x18DA0000));
+        QVERIFY(result.frames[1].hasExtendedFrameFormat());
+        QVERIFY(!result.frames[2].hasExtendedFrameFormat());
+        QVERIFY(result.frames[3].hasExtendedFrameFormat());
+    }
+
     void remoteExtendedAndDirection()
     {
         const AscParser::Result result = AscParser::parseData(
