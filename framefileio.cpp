@@ -12,6 +12,8 @@
 
 #include "utility.h"
 #include "blfhandler.h"
+#include "ingest/logformat.h"
+#include "ingest/logreader.h"
 
 QFile FrameFileIO::continuousFile;
 
@@ -158,6 +160,32 @@ bool FrameFileIO::saveFrameFile(QString &fileName, const QVector<CANFrame>* fram
     return false;
 }
 
+static QString lastFormatMessageText;
+static QString lastLoadProblemsText;
+
+QString FrameFileIO::lastLoadProblems()
+{
+    return lastLoadProblemsText;
+}
+
+QString FrameFileIO::lastFormatMessage()
+{
+    return lastFormatMessageText;
+}
+
+void FrameFileIO::showLoadProblems(QWidget *parent)
+{
+    if (lastLoadProblemsText.isEmpty()) return;
+    QMessageBox::warning(parent, tr("Some lines were not loaded"), lastLoadProblemsText);
+}
+
+QString FrameFileIO::detectedFormatMessage(const QString &filename)
+{
+    const LogFormat::Format format = LogFormat::detectFile(filename);
+    if (format == LogFormat::Unknown) return QString();
+    return QObject::tr("Found format: %1").arg(LogFormat::name(format));
+}
+
 bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache)
 {
     QString filename;
@@ -201,6 +229,8 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
     if (dialog.exec() == QDialog::Accepted)
     {
         filename = dialog.selectedFiles()[0];
+        lastFormatMessageText = detectedFormatMessage(filename);
+        lastLoadProblemsText.clear();
         QString selectedNameFilter = dialog.selectedNameFilter();
 
         QProgressDialog progress(qApp->activeWindow());
@@ -248,6 +278,7 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
             QStringList fileList = filename.split('/');
             fileName = fileList[fileList.length() - 1];
             settings.setValue("FileIO/LoadSaveDirectory", dialog.directory().path());
+            showLoadProblems(qApp->activeWindow());
             return true;
         }
         else
@@ -270,6 +301,23 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
 //whether a file could be loaded or not by a given loader. The loader return is still used in case the guess was wrong.
 bool FrameFileIO::autoDetectLoadFile(QString filename, QVector<CANFrame>* frames)
 {
+    lastLoadProblemsText.clear();
+
+    // Formats read through LogReader report the lines they could not read. Candump and ASC go
+    // this way so far. A file it gets no frames from (such as the long candump screen format)
+    // is left to the older loaders below.
+    const LogFormat::Format detected = LogFormat::detectFile(filename);
+    if (detected == LogFormat::Candump || detected == LogFormat::Asc)
+    {
+        const LogReader::Result read = LogReader::readFile(filename);
+        if (!read.frames.isEmpty())
+        {
+            frames->append(read.frames);
+            lastLoadProblemsText = read.problemSummary();
+            return true;
+        }
+    }
+
     qDebug() << "Attempting Canalyzer BLF";
     if (isCanalyzerBLF(filename))
     {
