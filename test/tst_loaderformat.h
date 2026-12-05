@@ -60,6 +60,55 @@ private slots:
                  QString("%1 problems: ").arg(lines.size()) + expected.join("; "));
     }
 
+    void badAscLinesAreReported()
+    {
+        QFile truthFile(data("malformed/truth.json"));
+        QVERIFY(truthFile.open(QIODevice::ReadOnly));
+        const QJsonObject truth = QJsonDocument::fromJson(truthFile.readAll()).object()
+                                      .value("bad_lines.asc").toObject();
+        const QJsonArray lines = truth.value("bad_line_numbers").toArray();
+        const QJsonArray reasons = truth.value("problems").toArray();
+        QStringList expected;
+        for (int i = 0; i < lines.size(); i++)
+            expected << QString("line %1: %2").arg(lines[i].toInt()).arg(reasons[i].toString());
+
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("malformed/bad_lines.asc"), &frames));
+        QCOMPARE(frames.size(), truth.value("valid_frames").toInt());
+        QCOMPARE(FrameFileIO::lastLoadProblems(),
+                 QString("%1 problems: ").arg(lines.size()) + expected.join("; "));
+    }
+
+    void autodetectedCanFdAscKeepsItsFlags()
+    {
+        QFile truthFile(data("canfd/truth.json"));
+        QVERIFY(truthFile.open(QIODevice::ReadOnly));
+        const QJsonObject truth = QJsonDocument::fromJson(truthFile.readAll()).object();
+
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("canfd/canfd.asc"), &frames));
+        QCOMPARE(frames.size(), truth.value("frames").toInt());
+        int fd = 0, brs = 0, esi = 0;
+        for (const CANFrame &frame : frames)
+        {
+            if (frame.hasFlexibleDataRateFormat()) fd++;
+            if (frame.hasBitrateSwitch()) brs++;
+            if (frame.hasErrorStateIndicator()) esi++;
+        }
+        QCOMPARE(fd, truth.value("fd_frames").toInt());
+        QCOMPARE(brs, truth.value("brs_frames").toInt());
+        QCOMPARE(esi, truth.value("esi_frames").toInt());
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
+    }
+
+    void headerOnlyAscReportsNothing()
+    {
+        QVector<CANFrame> frames;
+        FrameFileIO::autoDetectLoadFile(data("malformed/header_only.asc"), &frames);
+        QVERIFY(frames.isEmpty());
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
+    }
+
     void cleanLoadClearsEarlierProblems()
     {
         QVector<CANFrame> bad;

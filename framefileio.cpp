@@ -303,10 +303,11 @@ bool FrameFileIO::autoDetectLoadFile(QString filename, QVector<CANFrame>* frames
 {
     lastLoadProblemsText.clear();
 
-    // Formats read through LogReader report the lines they could not read. Only candump goes
+    // Formats read through LogReader report the lines they could not read. Candump and ASC go
     // this way so far. A file it gets no frames from (such as the long candump screen format)
     // is left to the older loaders below.
-    if (LogFormat::detectFile(filename) == LogFormat::Candump)
+    const LogFormat::Format detected = LogFormat::detectFile(filename);
+    if (detected == LogFormat::Candump || detected == LogFormat::Asc)
     {
         const LogReader::Result read = LogReader::readFile(filename);
         if (!read.frames.isEmpty())
