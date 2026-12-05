@@ -36,6 +36,15 @@ static bool isHeaderOrEvent(const QByteArray &line)
     return false;
 }
 
+// Timed events that carry no frame: chip status, system variables and overload frames
+static bool isTimedEvent(const QList<QByteArray> &tokens)
+{
+    if (tokens.size() < 3) return false;
+    if (tokens[1] == "SV:") return true;
+    if (tokens[2] == "OverloadFrame") return true;
+    return tokens[1] == "CAN" && tokens.size() > 3 && tokens[3].startsWith("Status:");
+}
+
 LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
 {
     const QByteArray trimmed = rawLine.trimmed();
@@ -48,6 +57,7 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         *error = "no structure";
         return Bad;
     }
+    if (isTimedEvent(tokens)) return Skipped;
 
     // "<time> <channel> ErrorFrame ...": the bus saw an error, there is no id or data
     if (tokens.size() >= 3 && tokens[2].startsWith("ErrorFrame"))
@@ -87,9 +97,9 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         *error = "bad channel";
         return Bad;
     }
-    const QByteArray &direction = tokens[fd ? 3 : 3];
+    const QByteArray &direction = tokens[3];
     QByteArray idText = tokens[fd ? 4 : 2];
-    if (!fd && (direction != "Rx" && direction != "Tx"))
+    if (!fd && direction != "Rx" && direction != "Tx" && direction != "TxRq")
     {
         // some writers put the direction before the id; this reader needs the standard order
         *error = "no structure";
@@ -200,7 +210,7 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     result.setErrorStateIndicator(esi);
     result.setPayload(payload);
     result.setTimeStamp(QCanBusFrame::TimeStamp(0, qRound64(seconds * 1000000.0)));
-    result.isReceived = direction != "Tx";
+    result.isReceived = !direction.startsWith("Tx");
     *frame = result;
     return Frame;
 }

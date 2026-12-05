@@ -178,6 +178,37 @@ private slots:
         QCOMPARE(result.frames[1].payload().toHex(), QByteArray("aabb"));
     }
 
+    void eventLinesAreNotReportedAsBad()
+    {
+        // classic/sample.asc with the events a real recording mixes into the frames
+        QFile file(data("classic/sample.asc"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        QByteArray text = file.readAll();
+        text += " 10.000000 CAN 1 Status:chip status error active\n"
+                " 10.000100 CAN 2 Status:chip status error passive - TxErr: 128 RxErr: 0\n"
+                " 10.000200 SV: 1 0 1 ::Test::Variable = 3\n"
+                " 10.000300 1 OverloadFrame\n";
+
+        const QJsonObject perChannel = json("classic/truth.json").value("frames_per_channel").toObject();
+        int expected = 0;
+        for (const QString &key : perChannel.keys()) expected += perChannel.value(key).toInt();
+
+        const AscParser::Result result = AscParser::parseData(text);
+        QVERIFY2(result.errors.isEmpty(),
+                 result.errors.isEmpty() ? "" : qPrintable(result.errors[0].message));
+        QCOMPARE(result.frames.size(), expected);
+    }
+
+    void transmitRequestIsATransmittedFrame()
+    {
+        const AscParser::Result result = AscParser::parseData(
+            " 0.001000 1 123 TxRq d 2 AA BB\n");
+        QVERIFY(result.errors.isEmpty());
+        QCOMPARE(result.frames.size(), 1);
+        QVERIFY(!result.frames[0].isReceived);
+        QCOMPARE(result.frames[0].payload().toHex(), QByteArray("aabb"));
+    }
+
     void missingFileIsNotOpened()
     {
         QVERIFY(!AscParser::parseFile("/no/such/file").opened);

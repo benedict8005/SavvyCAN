@@ -17,7 +17,8 @@
 //   0.005000 CANFD 1 Rx 301  EngineData 0 0 9 12 5A ...       the same with a symbolic name
 //
 // Header lines (date, base, internal events, comments, trigger blocks) and event lines such
-// as "Start of measurement" are skipped. Blank lines are skipped. Every other line that is
+// as "Start of measurement", chip status, system variables (SV:) and overload frames are
+// skipped. "TxRq" is read as a transmitted frame. Blank lines are skipped. Every other line that is
 // not a frame is reported with its 1-based line number instead of being dropped silently.
 // The channel number in the file is kept as the bus number.
 // As in the rest of SavvyCAN, timeStamp().microSeconds() holds the whole time and seconds() is 0.
