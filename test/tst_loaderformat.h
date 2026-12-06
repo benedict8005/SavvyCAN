@@ -79,6 +79,50 @@ private slots:
                  QString("%1 problems: ").arg(lines.size()) + expected.join("; "));
     }
 
+    void badCsvLinesAreReported()
+    {
+        QFile truthFile(data("malformed/truth.json"));
+        QVERIFY(truthFile.open(QIODevice::ReadOnly));
+        const QJsonObject truth = QJsonDocument::fromJson(truthFile.readAll()).object()
+                                      .value("missing_columns.csv").toObject();
+        const QJsonArray lines = truth.value("bad_line_numbers").toArray();
+
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("malformed/missing_columns.csv"), &frames));
+        QCOMPARE(frames.size(), truth.value("valid_frames").toInt());
+        const QString report = FrameFileIO::lastLoadProblems();
+        QVERIFY2(report.startsWith(QString("%1 problems: ").arg(lines.size())), qPrintable(report));
+        for (int i = 0; i < lines.size(); i++)
+            QVERIFY2(report.contains(QString("line %1:").arg(lines[i].toInt())), qPrintable(report));
+    }
+
+    void badTrcRowsAreReported()
+    {
+        QFile good(data("classic/sample_channel1.trc"));
+        QVERIFY(good.open(QIODevice::ReadOnly));
+        QByteArray text = good.readAll();
+        QVector<CANFrame> clean;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("classic/sample_channel1.trc"), &clean));
+        QVERIFY(!clean.isEmpty());
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
+
+        // damage the last row: it must be reported by number and dropped
+        QList<QByteArray> rows = text.split('\n');
+        while (rows.last().trimmed().isEmpty()) rows.removeLast();
+        const int lastLine = rows.size();
+        rows.last() = "garbage";
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        file.write(rows.join('\n') + "\n");
+        file.close();
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(file.fileName(), &frames));
+        QCOMPARE(frames.size(), clean.size() - 1);
+        const QString report = FrameFileIO::lastLoadProblems();
+        QVERIFY2(report.startsWith("1 problem: line " + QString::number(lastLine) + ":"),
+                 qPrintable(report));
+    }
+
     void autodetectedCanFdAscKeepsItsFlags()
     {
         QFile truthFile(data("canfd/truth.json"));
