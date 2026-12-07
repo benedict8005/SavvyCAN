@@ -17,6 +17,7 @@
 #include "tst_largelog.h"
 #include "tst_syntheticsweep.h"
 #include "tst_loaderformat.h"
+#include "tst_asynclogloader.h"
 
 
 int main(int argc, char** argv)
@@ -46,6 +47,7 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestLargeLog());
    ASSERT_TEST(new TestSyntheticSweep());
    ASSERT_TEST(new TestLoaderFormat());
+   ASSERT_TEST(new TestAsyncLogLoader());
 
    return status;
 }

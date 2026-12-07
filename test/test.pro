@@ -21,7 +21,8 @@ SOURCES += \
     ../ingest/trcparser.cpp \
     ../ingest/csvparser.cpp \
     ../ingest/gvretparser.cpp \
-    ../ingest/logreader.cpp
+    ../ingest/logreader.cpp \
+    ../ingest/asynclogloader.cpp
 
 
 #HEADERS += \
@@ -48,6 +49,7 @@ HEADERS += \
     tst_logreader.h \
     tst_largelog.h \
     tst_syntheticsweep.h \
+    tst_asynclogloader.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
@@ -55,6 +57,7 @@ HEADERS += \
     ../ingest/csvparser.h \
     ../ingest/gvretparser.h \
     ../ingest/logreader.h \
+    ../ingest/asynclogloader.h \
     ../blfhandler.h \
     ../framefileio.h \
     ../pcaplite.h \

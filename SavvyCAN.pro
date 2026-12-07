@@ -77,6 +77,7 @@ SOURCES += main.cpp\
     ingest/csvparser.cpp \
     ingest/gvretparser.cpp \
     ingest/logreader.cpp \
+    ingest/asynclogloader.cpp \
     mainsettingsdialog.cpp \
     scriptingwindow.cpp \
     scriptcontainer.cpp \
@@ -178,6 +179,7 @@ HEADERS  += mainwindow.h \
     ingest/csvparser.h \
     ingest/gvretparser.h \
     ingest/logreader.h \
+    ingest/asynclogloader.h \
     config.h \
     mainsettingsdialog.h \
     scriptingwindow.h \
