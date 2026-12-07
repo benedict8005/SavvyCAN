@@ -27,6 +27,18 @@ public:
     //The QVector is used as either the target for loading or the source for saving.
     //These routines call the below loading/saving functions so no need to use them directly if you don't want.
     static bool loadFrameFile(QString &, QVector<CANFrame>*);
+
+    //Looks at the content of a file (never its extension) and returns "Found format: Vector ASC" and the like,
+    //or an empty string when the content is not one of the formats LogFormat knows.
+    static QString detectedFormatMessage(const QString &filename);
+    //The message for the file most recently picked in loadFrameFile(), empty if none or not recognised.
+    static QString lastFormatMessage();
+    //The bad lines found by the most recent autoDetectLoadFile(), as one line of text
+    //("4 problems: line 11: bad hex ID; ..."). Empty when there were none or the file was
+    //read by one of the older loaders, which do not report lines.
+    static QString lastLoadProblems();
+    //Shows lastLoadProblems() in a warning box. Does nothing when it is empty.
+    static void showLoadProblems(QWidget *parent);
     static bool saveFrameFile(QString &, const QVector<CANFrame>*);
 
     //These do the actual loading and saving and can be used directly if you'd prefer

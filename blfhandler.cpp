@@ -3,6 +3,7 @@
 #include <QFile>
 #include <QString>
 #include <QtEndian>
+#include <cstddef>
 #include <cstring>
 
 #define BLF_REMOTE_FLAG 0x80
@@ -67,8 +68,10 @@ qint64 timestampMicroseconds(const quint8 *data, quint16 headerVersion)
     if (headerVersion != 1 && headerVersion != 2) return 0;
     quint32 flags = readU32(data + 16);
     quint64 timestamp = readU64(data + 24);
-    if (flags == 1) return static_cast<qint64>(timestamp / 100ULL);
-    return static_cast<qint64>(timestamp / 1000ULL);
+    // Round to the nearest microsecond: a writer that converts seconds to nanoseconds
+    // through a float stores 1.005 s as 1004999999 ns, which must read back as 1.005 s.
+    if (flags == 1) return static_cast<qint64>((timestamp + 50ULL) / 100ULL);
+    return static_cast<qint64>((timestamp + 500ULL) / 1000ULL);
 }
 
 void setFrame(CANFrame &frame, quint32 id, bool extended, bool remote, quint8 bus,
@@ -81,6 +84,16 @@ void setFrame(CANFrame &frame, quint32 id, bool extended, bool remote, quint8 bu
     frame.setFrameType(remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
     frame.setPayload(remote ? QByteArray() : payload);
     frame.setTimeStamp(QCanBusFrame::TimeStamp(0, timestamp));
+}
+
+// CAN FD flags: the older object keeps them in fdFlags (bit 0 FD, bit 1 BRS, bit 2 ESI),
+// the 64-byte object in its 32-bit flags (bits 12, 13 and 14).
+void setFdFlags(CANFrame &frame, bool fd, bool brs, bool esi)
+{
+    if (!fd) return;
+    frame.setFlexibleDataRateFormat(true);
+    frame.setBitrateSwitch(brs);
+    frame.setErrorStateIndicator(esi);
 }
 
 bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArray *tail)
@@ -147,6 +160,23 @@ bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArra
                      payload, timestamp, true);
             frames->append(frame);
         }
+        else if (objectType == BLF_ERROR_EXT)
+        {
+            // CAN error frame with extended information; the id keeps the SocketCAN-style
+            // flag bits of the writer, which setFrame() drops like it does for data frames
+            const qint64 errorSize = qint64(offsetof(struct BLF_ERROR_EXT, data));
+            if (payloadSize < errorSize) return false;
+            struct BLF_ERROR_EXT errorObject;
+            memset(&errorObject, 0, sizeof(errorObject));
+            memcpy(&errorObject, bytes + payloadOffset, qMin<qint64>(payloadSize, sizeof(errorObject)));
+            const int dataBytes = qMin<qint64>(qMin<int>(errorObject.dlc, 8), payloadSize - errorSize);
+            QByteArray payload(reinterpret_cast<const char *>(bytes + payloadOffset + errorSize), dataBytes);
+            CANFrame frame;
+            setFrame(frame, errorObject.id, false, false, errorObject.channel,
+                     payload, timestamp, true);
+            frame.setFrameType(QCanBusFrame::ErrorFrame);
+            frames->append(frame);
+        }
         else if (objectType == BLF_CAN_FD_MSG)
         {
             if (payloadSize < qint64(sizeof(BLF_CANFD_OBJ))) return false;
@@ -158,6 +188,8 @@ bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArra
             setFrame(frame, canObject.id, (canObject.id & 0x80000000ull) != 0,
                      (canObject.flags & BLF_REMOTE_FLAG) != 0, canObject.channel,
                      payload, timestamp, true);
+            setFdFlags(frame, (canObject.fdFlags & 0x01) != 0, (canObject.fdFlags & 0x02) != 0,
+                       (canObject.fdFlags & 0x04) != 0);
             frames->append(frame);
         }
         else if (objectType == BLF_CAN_FD_MSG64)
@@ -173,6 +205,8 @@ bool parseContainer(const QByteArray &data, QVector<CANFrame> *frames, QByteArra
                      (canObject.frameId & 0x80000000ull) != 0,
                      (canObject.flags & 0x10) != 0, canObject.channel,
                      payload, timestamp, canObject.dir == 0);
+            setFdFlags(frame, (canObject.flags & 0x1000) != 0, (canObject.flags & 0x2000) != 0,
+                       (canObject.flags & 0x4000) != 0);
             frames->append(frame);
         }
 
