@@ -39,6 +39,8 @@ class CANConnection;
 class ConnectionWindow;
 class ISOTP_InterpreterWindow;
 class ScriptingWindow;
+class FileLoadJob;
+class QProgressDialog;
 
 enum SIMP_COL
 {
@@ -68,6 +70,7 @@ public:
     ~MainWindow();
 
     void handleDroppedFile(const QString &filename);
+    void finishDroppedFileLoad();
 
 private slots:
     void handleLoadFile();
@@ -149,6 +152,8 @@ signals:
 private:
     Ui::MainWindow *ui;
     QAction *copyAct;
+    FileLoadJob *dropLoadJob = nullptr;
+    QProgressDialog *dropLoadProgress = nullptr;
     static MainWindow *selfRef;
 
     //canbus related data

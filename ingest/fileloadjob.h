@@ -24,6 +24,7 @@ public:
     // Returns false (and does nothing) while a load is already running.
     bool start(const QString &path);
     bool isRunning() const { return running; }
+    const QString &path() const { return filePath; }
 
     // Valid once finished() has been emitted.
     bool loaded() const { return ok; }
@@ -42,7 +43,7 @@ private:
     void loadWithOlderLoaders();
 
     AsyncLogLoader *reader = nullptr;
-    QString path;
+    QString filePath;
     QVector<CANFrame> loadedFrames;
     QString problemText;
     QString formatText;

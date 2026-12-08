@@ -11,22 +11,22 @@ FileLoadJob::FileLoadJob(QObject *parent) : QObject(parent)
     connect(reader, &AsyncLogLoader::finished, this, &FileLoadJob::onReaderDone);
 }
 
-bool FileLoadJob::start(const QString &filePath)
+bool FileLoadJob::start(const QString &newPath)
 {
     if (running) return false;
     running = true;
-    path = filePath;
+    filePath = newPath;
     loadedFrames.clear();
     problemText.clear();
-    formatText = FrameFileIO::detectedFormatMessage(path);
+    formatText = FrameFileIO::detectedFormatMessage(filePath);
     ok = false;
 
     // The same formats autoDetectLoadFile sends to LogReader.
-    const LogFormat::Format detected = LogFormat::detectFile(path);
+    const LogFormat::Format detected = LogFormat::detectFile(filePath);
     threaded = detected == LogFormat::Candump || detected == LogFormat::Asc ||
                detected == LogFormat::Trc || detected == LogFormat::GenericCsv;
     if (threaded)
-        reader->start(path);
+        reader->start(filePath);
     else
         QTimer::singleShot(0, this, &FileLoadJob::loadWithOlderLoaders);
     return true;
@@ -51,10 +51,10 @@ void FileLoadJob::onReaderDone()
 void FileLoadJob::loadWithOlderLoaders()
 {
     // Some of the older loaders stop the program on a file they cannot open.
-    const QFileInfo info(path);
+    const QFileInfo info(filePath);
     if (info.isFile() && info.isReadable())
     {
-        ok = FrameFileIO::autoDetectLoadFile(path, &loadedFrames);
+        ok = FrameFileIO::autoDetectLoadFile(filePath, &loadedFrames);
         problemText = FrameFileIO::lastLoadProblems();
     }
     running = false;

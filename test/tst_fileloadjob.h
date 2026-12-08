@@ -73,6 +73,7 @@ private slots:
         FileLoadJob job;
         QVERIFY(runJob(job, data(file)));
         QVERIFY(job.loaded());
+        QCOMPARE(job.path(), data(file));
         QCOMPARE(job.usedWorkerThread(), threaded);
         QCOMPARE(job.frames().size(), count);
         QCOMPARE(job.frames().size(), expected.size());
