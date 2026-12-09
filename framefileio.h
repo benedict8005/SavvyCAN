@@ -27,6 +27,14 @@ public:
     //The QVector is used as either the target for loading or the source for saving.
     //These routines call the below loading/saving functions so no need to use them directly if you don't want.
     static bool loadFrameFile(QString &, QVector<CANFrame>*);
+    //The file types offered in the open dialog. Entry 0 is "Autodetect File Type".
+    static QStringList loadFileFilters();
+    //Shows the open dialog and remembers its directory. Returns false when cancelled, otherwise
+    //sets path and the index into loadFileFilters() of the file type the user picked.
+    static bool pickLoadFile(QString &path, int &filterIndex);
+    //Loads path with the loader for loadFileFilters()[filterIndex]; 0 is autoDetectLoadFile().
+    //Returns false for an index that names no file type.
+    static bool loadWithFilter(int filterIndex, const QString &path, QVector<CANFrame>*);
 
     //Looks at the content of a file (never its extension) and returns "Found format: Vector ASC" and the like,
     //or an empty string when the content is not one of the formats LogFormat knows.

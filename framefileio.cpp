@@ -3,6 +3,7 @@
 #include <QMessageBox>
 #include <QProgressDialog>
 #include <QDateTime>
+#include <QFileInfo>
 #include <QRegularExpression>
 #include <QtEndian>
 #include <QSettings>
@@ -186,13 +187,8 @@ QString FrameFileIO::detectedFormatMessage(const QString &filename)
     return QObject::tr("Found format: %1").arg(LogFormat::name(format));
 }
 
-bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache)
+QStringList FrameFileIO::loadFileFilters()
 {
-    QString filename;
-    QFileDialog dialog;
-    QSettings settings;
-    bool result = false;
-
     QStringList filters;
     filters.append(QString(tr("Autodetect File Type (*.*)")));
     filters.append(QString(tr("GVRET Logs (*.csv *.CSV)")));
@@ -220,18 +216,72 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
     filters.append(QString(tr("CANServer Binary Log (*.log *.LOG)")));
     filters.append(QString(tr("Wireshark (*.pcap *.PCAP *.pcapng *.PCAPNG)")));
     filters.append(QString(tr("Wireshark SocketCAN (*.pcap *.PCAP")));
+    return filters;
+}
+
+bool FrameFileIO::pickLoadFile(QString &path, int &filterIndex)
+{
+    QFileDialog dialog;
+    QSettings settings;
+    const QStringList filters = loadFileFilters();
 
     dialog.setDirectory(settings.value("FileIO/LoadSaveDirectory", dialog.directory().path()).toString());
     dialog.setFileMode(QFileDialog::ExistingFile);
     dialog.setNameFilters(filters);
     dialog.setViewMode(QFileDialog::Detail);
 
-    if (dialog.exec() == QDialog::Accepted)
+    if (dialog.exec() != QDialog::Accepted) return false;
+    path = dialog.selectedFiles()[0];
+    filterIndex = filters.indexOf(dialog.selectedNameFilter());
+    if (filterIndex < 0) filterIndex = 0;
+    settings.setValue("FileIO/LoadSaveDirectory", dialog.directory().path());
+    return true;
+}
+
+bool FrameFileIO::loadWithFilter(int filterIndex, const QString &path, QVector<CANFrame>* frames)
+{
+    if (filterIndex != 0) lastLoadProblemsText.clear();
+    switch (filterIndex)
     {
-        filename = dialog.selectedFiles()[0];
+    case 0: return autoDetectLoadFile(path, frames);
+    case 1: return loadNativeCSVFile(path, frames);
+    case 2: return loadCRTDFile(path, frames);
+    case 3: return loadLogFile(path, frames);
+    case 4: return loadMicrochipFile(path, frames);
+    case 5: return loadTraceFile(path, frames);
+    case 6: return loadIXXATFile(path, frames);
+    case 7: return loadCANDOFile(path, frames);
+    case 8: return loadVehicleSpyFile(path, frames);
+    case 9: return loadCanDumpFile(path, frames);
+    case 10: return loadLawicelFile(path, frames);
+    case 11: return loadPCANFile(path, frames);
+    case 12: return loadKvaserFile(path, frames, false);
+    case 13: return loadKvaserFile(path, frames, true);
+    case 14: return loadCanalyzerASC(path, frames);
+    case 15: return loadCanalyzerBLF(path, frames);
+    case 16: return loadCARBUSAnalyzerFile(path, frames);
+    case 17: return loadCANHackerFile(path, frames);
+    case 18: return loadGenericCSVFile(path, frames);
+    case 19: return loadCabanaFile(path, frames);
+    case 20: return loadCANOpenFile(path, frames);
+    case 21: return loadTeslaAPFile(path, frames);
+    case 22: return loadCLX000File(path, frames);
+    case 23: return loadCANServerFile(path, frames);
+    case 24: return loadWiresharkFile(path, frames);
+    case 25: return loadWiresharkSocketCANFile(path, frames);
+    default: return false;
+    }
+}
+
+bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache)
+{
+    QString filename;
+    int filterIndex = 0;
+
+    if (pickLoadFile(filename, filterIndex))
+    {
         lastFormatMessageText = detectedFormatMessage(filename);
         lastLoadProblemsText.clear();
-        QString selectedNameFilter = dialog.selectedNameFilter();
 
         QProgressDialog progress(qApp->activeWindow());
         progress.setWindowModality(Qt::WindowModal);
@@ -243,47 +293,19 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
 
         qApp->processEvents();
 
-        if (selectedNameFilter == filters[0]) result = autoDetectLoadFile(filename, frameCache);
-        if (selectedNameFilter == filters[1]) result = loadNativeCSVFile(filename, frameCache);
-        if (selectedNameFilter == filters[2]) result = loadCRTDFile(filename, frameCache);
-        if (selectedNameFilter == filters[3]) result = loadLogFile(filename, frameCache);
-        if (selectedNameFilter == filters[4]) result = loadMicrochipFile(filename, frameCache);
-        if (selectedNameFilter == filters[5]) result = loadTraceFile(filename, frameCache);
-        if (selectedNameFilter == filters[6]) result = loadIXXATFile(filename, frameCache);
-        if (selectedNameFilter == filters[7]) result = loadCANDOFile(filename, frameCache);
-        if (selectedNameFilter == filters[8]) result = loadVehicleSpyFile(filename, frameCache);
-        if (selectedNameFilter == filters[9]) result = loadCanDumpFile(filename, frameCache);
-        if (selectedNameFilter == filters[10]) result = loadLawicelFile(filename, frameCache);
-        if (selectedNameFilter == filters[11]) result = loadPCANFile(filename, frameCache);
-        if (selectedNameFilter == filters[12]) result = loadKvaserFile(filename, frameCache, false);
-        if (selectedNameFilter == filters[13]) result = loadKvaserFile(filename, frameCache, true);
-        if (selectedNameFilter == filters[14]) result = loadCanalyzerASC(filename, frameCache);
-        if (selectedNameFilter == filters[15]) result = loadCanalyzerBLF(filename, frameCache);
-        if (selectedNameFilter == filters[16]) result = loadCARBUSAnalyzerFile(filename, frameCache);
-        if (selectedNameFilter == filters[17]) result = loadCANHackerFile(filename, frameCache);
-        if (selectedNameFilter == filters[18]) result = loadGenericCSVFile(filename, frameCache);
-        if (selectedNameFilter == filters[19]) result = loadCabanaFile(filename, frameCache);
-        if (selectedNameFilter == filters[20]) result = loadCANOpenFile(filename, frameCache);
-        if (selectedNameFilter == filters[21]) result = loadTeslaAPFile(filename, frameCache);
-        if (selectedNameFilter == filters[22]) result = loadCLX000File(filename, frameCache);
-        if (selectedNameFilter == filters[23]) result = loadCANServerFile(filename, frameCache);
-        if (selectedNameFilter == filters[24]) result = loadWiresharkFile(filename, frameCache);
-        if (selectedNameFilter == filters[25]) result = loadWiresharkSocketCANFile(filename, frameCache);
-
+        const bool result = loadWithFilter(filterIndex, filename, frameCache);
 
         progress.cancel();
 
         if (result)
         {
-            QStringList fileList = filename.split('/');
-            fileName = fileList[fileList.length() - 1];
-            settings.setValue("FileIO/LoadSaveDirectory", dialog.directory().path());
+            fileName = QFileInfo(filename).fileName();
             showLoadProblems(qApp->activeWindow());
             return true;
         }
         else
         {
-            if (dialog.selectedNameFilter() != filters[0])
+            if (filterIndex != 0)
             {
                 QMessageBox msgBox;
                 msgBox.setText("File load completed with errors.\r\nPerhaps you selected the wrong file type?");

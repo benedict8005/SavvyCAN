@@ -19,6 +19,7 @@
 #include "tst_loaderformat.h"
 #include "tst_asynclogloader.h"
 #include "tst_fileloadjob.h"
+#include "tst_loadfilters.h"
 
 
 int main(int argc, char** argv)
@@ -50,6 +51,7 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestLoaderFormat());
    ASSERT_TEST(new TestAsyncLogLoader());
    ASSERT_TEST(new TestFileLoadJob());
+   ASSERT_TEST(new TestLoadFilters());
 
    return status;
 }

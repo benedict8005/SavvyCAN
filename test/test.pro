@@ -52,6 +52,7 @@ HEADERS += \
     tst_syntheticsweep.h \
     tst_asynclogloader.h \
     tst_fileloadjob.h \
+    tst_loadfilters.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
