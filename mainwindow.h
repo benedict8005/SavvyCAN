@@ -70,7 +70,8 @@ public:
     ~MainWindow();
 
     void handleDroppedFile(const QString &filename);
-    void finishDroppedFileLoad();
+    void startFileLoad(const QString &path, const QString &displayName);
+    void finishFileLoad();
 
 private slots:
     void handleLoadFile();
@@ -152,8 +153,9 @@ signals:
 private:
     Ui::MainWindow *ui;
     QAction *copyAct;
-    FileLoadJob *dropLoadJob = nullptr;
-    QProgressDialog *dropLoadProgress = nullptr;
+    FileLoadJob *fileLoadJob = nullptr;
+    QProgressDialog *fileLoadProgress = nullptr;
+    QString fileLoadName;
     static MainWindow *selfRef;
 
     //canbus related data
@@ -235,6 +237,8 @@ private:
     bool eventFilter(QObject *obj, QEvent *event);
     void manageRowExpansion();
     void disableAutoRowExpansion();
+    void showLoadedFile(bool loadResult, const QVector<CANFrame> &loadedFrames, const QString &name,
+                        const QString &formatMessage, const QString &problems);
     void createSenderRow();
     void processSenderCellChange(int line, int col);
 };

@@ -10,6 +10,7 @@
 #include "utility.h"
 #include "filterutility.h"
 #include "ingest/fileloadjob.h"
+#include <QFileInfo>
 
 #include <QClipboard>
 /*
@@ -1142,75 +1143,87 @@ void MainWindow::normalizeTiming()
 
 void MainWindow::handleLoadFile()
 {
-    QString filename;
+    if (fileLoadJob && fileLoadJob->isRunning()) return; // one file at a time
+
+    QString path;
+    int filterIndex = 0;
+    if (!FrameFileIO::pickLoadFile(path, filterIndex)) return;
+    const QString shortName = QFileInfo(path).fileName();
+
+    // "Autodetect" goes through the same job as a dropped file, off the window thread where possible.
+    if (filterIndex == 0)
+    {
+        startFileLoad(path, shortName);
+        return;
+    }
+
+    // A file type the user picked by hand is read by its older loader on the window thread.
     QVector<CANFrame> tempFrames;
+    QProgressDialog progress(this);
+    progress.setWindowModality(Qt::WindowModal);
+    progress.setLabelText("Loading file...");
+    progress.setCancelButton(nullptr);
+    progress.setRange(0,0);
+    progress.setMinimumDuration(0);
+    progress.show();
+    qApp->processEvents();
 
-    QMessageBox::StandardButton confirmDialog;
+    const bool loadResult = FrameFileIO::loadWithFilter(filterIndex, path, &tempFrames);
 
-    bool loadResult = FrameFileIO::loadFrameFile(filename, &tempFrames);
+    progress.cancel();
 
     if (!loadResult)
     {
-        if (tempFrames.count() > 0) //only ask if at least one frame was decoded.
-        {
-            confirmDialog = QMessageBox::question(this, "Error Loading", "Do you want to salvage what could be loaded?",
-                                      QMessageBox::Yes|QMessageBox::No);
-            if (confirmDialog == QMessageBox::Yes) {
-                loadResult = true;
-            }
-        }
+        QMessageBox msgBox;
+        msgBox.setText("File load completed with errors.\r\nPerhaps you selected the wrong file type?");
+        msgBox.exec();
     }
-
-    if (loadResult)
-    {
-        disableAutoRowExpansion();
-        ui->canFramesView->scrollToTop();
-        model->clearFrames();
-        model->insertFrames(tempFrames);
-        loadedFileName = filename;
-        if (!FrameFileIO::lastFormatMessage().isEmpty())
-            ui->statusBar->showMessage(FrameFileIO::lastFormatMessage(), 8000);
-        model->recalcOverwrite();
-        ui->lbNumFrames->setText(QString::number(model->rowCount()));
-        if (ui->cbAutoScroll->isChecked()) ui->canFramesView->scrollToBottom();
-
-        updateFileStatus();
-        emit framesUpdated(-1);
-    }
+    showLoadedFile(loadResult, tempFrames, shortName, FrameFileIO::detectedFormatMessage(path),
+                   FrameFileIO::lastLoadProblems());
 }
 
 void MainWindow::handleDroppedFile(const QString &filename)
 {
-    // The file is read on a worker thread where possible, so the window keeps repainting.
-    if (!dropLoadJob)
-    {
-        dropLoadJob = new FileLoadJob(this);
-        connect(dropLoadJob, &FileLoadJob::finished, this, &MainWindow::finishDroppedFileLoad);
-    }
-    if (dropLoadJob->isRunning()) return; // one file at a time
-
-    dropLoadProgress = new QProgressDialog(this);
-    dropLoadProgress->setWindowModality(Qt::WindowModal);
-    dropLoadProgress->setLabelText("Loading file...");
-    dropLoadProgress->setCancelButton(nullptr);
-    dropLoadProgress->setRange(0,0);
-    dropLoadProgress->setMinimumDuration(0);
-    dropLoadProgress->show();
-
-    dropLoadJob->start(filename);
+    startFileLoad(filename, filename);
 }
 
-void MainWindow::finishDroppedFileLoad()
+void MainWindow::startFileLoad(const QString &path, const QString &displayName)
 {
-    if (dropLoadProgress)
+    // The file is read on a worker thread where possible, so the window keeps repainting.
+    if (!fileLoadJob)
     {
-        dropLoadProgress->deleteLater();
-        dropLoadProgress = nullptr;
+        fileLoadJob = new FileLoadJob(this);
+        connect(fileLoadJob, &FileLoadJob::finished, this, &MainWindow::finishFileLoad);
+    }
+    if (fileLoadJob->isRunning()) return; // one file at a time
+    fileLoadName = displayName;
+
+    fileLoadProgress = new QProgressDialog(this);
+    fileLoadProgress->setWindowModality(Qt::WindowModal);
+    fileLoadProgress->setLabelText("Loading file...");
+    fileLoadProgress->setCancelButton(nullptr);
+    fileLoadProgress->setRange(0,0);
+    fileLoadProgress->setMinimumDuration(0);
+    fileLoadProgress->show();
+
+    fileLoadJob->start(path);
+}
+
+void MainWindow::finishFileLoad()
+{
+    if (fileLoadProgress)
+    {
+        fileLoadProgress->deleteLater();
+        fileLoadProgress = nullptr;
     }
 
-    bool loadResult = dropLoadJob->loaded();
-    const QVector<CANFrame> &loadedFrames = dropLoadJob->frames();
+    showLoadedFile(fileLoadJob->loaded(), fileLoadJob->frames(), fileLoadName,
+                   fileLoadJob->formatMessage(), fileLoadJob->problems());
+}
 
+void MainWindow::showLoadedFile(bool loadResult, const QVector<CANFrame> &loadedFrames, const QString &name,
+                                const QString &formatMessage, const QString &problems)
+{
     if (!loadResult)
     {
         if (loadedFrames.count() > 0) //only ask if at least one frame was decoded.
@@ -1230,17 +1243,16 @@ void MainWindow::finishDroppedFileLoad()
         ui->canFramesView->scrollToTop();
         model->clearFrames();
         model->insertFrames(loadedFrames);
-        const QString &formatMessage = dropLoadJob->formatMessage();
         if (!formatMessage.isEmpty()) ui->statusBar->showMessage(formatMessage, 8000);
-        loadedFileName = dropLoadJob->path();
+        loadedFileName = name;
         model->recalcOverwrite();
         ui->lbNumFrames->setText(QString::number(model->rowCount()));
         if (ui->cbAutoScroll->isChecked()) ui->canFramesView->scrollToBottom();
 
         updateFileStatus();
         emit framesUpdated(-1);
-        if (!dropLoadJob->problems().isEmpty())
-            QMessageBox::warning(this, tr("Some lines were not loaded"), dropLoadJob->problems());
+        if (!problems.isEmpty())
+            QMessageBox::warning(this, tr("Some lines were not loaded"), problems);
     }
 }
 
