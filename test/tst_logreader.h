@@ -70,6 +70,17 @@ private slots:
         QCOMPARE(lines, QList<int>({11, 26, 41, 56}));
     }
 
+    void outOfOrderFramesAreKeptAndListed()
+    {
+        // malformed/truth.json: 40 valid frames, time goes back at lines 21 and 31
+        const LogReader::Result r = LogReader::readFile(data("malformed/out_of_order.log"));
+        QCOMPARE(r.format, LogFormat::Candump);
+        QVERIFY(r.problems.isEmpty());
+        QCOMPARE(r.frames.size(), 40);
+        QCOMPARE(r.outOfOrderLines, QList<int>({21, 31}));
+        QVERIFY(LogReader::readFile(data("classic/sample_candump.log")).outOfOrderLines.isEmpty());
+    }
+
     void truncatedBlfKeepsGoodFramesAndReportsDamage()
     {
         const LogReader::Result r = LogReader::readFile(data("malformed/truncated.blf"));
