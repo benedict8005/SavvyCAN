@@ -26,6 +26,9 @@ namespace LogReader
         LogFormat::Format format = LogFormat::Unknown;
         QVector<CANFrame> frames;
         QList<Problem> problems;
+        // Lines whose frame is earlier than the frame before it. The frames are kept as they
+        // are; this only tells the user the log is not in time order. Filled for candump logs.
+        QList<int> outOfOrderLines;
         bool opened = false;   // false when the file could not be opened
         bool recognised = false; // false when no supported format was found
 

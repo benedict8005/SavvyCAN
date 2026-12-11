@@ -39,6 +39,8 @@ class CANConnection;
 class ConnectionWindow;
 class ISOTP_InterpreterWindow;
 class ScriptingWindow;
+class FileLoadJob;
+class QProgressDialog;
 
 enum SIMP_COL
 {
@@ -68,6 +70,8 @@ public:
     ~MainWindow();
 
     void handleDroppedFile(const QString &filename);
+    void startFileLoad(const QString &path, const QString &displayName);
+    void finishFileLoad();
 
 private slots:
     void handleLoadFile();
@@ -149,6 +153,9 @@ signals:
 private:
     Ui::MainWindow *ui;
     QAction *copyAct;
+    FileLoadJob *fileLoadJob = nullptr;
+    QProgressDialog *fileLoadProgress = nullptr;
+    QString fileLoadName;
     static MainWindow *selfRef;
 
     //canbus related data
@@ -230,6 +237,8 @@ private:
     bool eventFilter(QObject *obj, QEvent *event);
     void manageRowExpansion();
     void disableAutoRowExpansion();
+    void showLoadedFile(bool loadResult, const QVector<CANFrame> &loadedFrames, const QString &name,
+                        const QString &formatMessage, const QString &problems);
     void createSenderRow();
     void processSenderCellChange(int line, int col);
 };

@@ -58,7 +58,13 @@ namespace LogReader
         {
         case LogFormat::Asc:        { auto r = AscParser::parseFile(path);     take(out, r); break; }
         case LogFormat::Trc:        { auto r = TrcParser::parseFile(path);     take(out, r); break; }
-        case LogFormat::Candump:    { auto r = CandumpParser::parseFile(path); take(out, r); break; }
+        case LogFormat::Candump:
+        {
+            auto r = CandumpParser::parseFile(path);
+            take(out, r);
+            out.outOfOrderLines = r.outOfOrderLines;
+            break;
+        }
         case LogFormat::GenericCsv: { auto r = CsvParser::parseFile(path);     take(out, r); break; }
         case LogFormat::GvretCsv:   { auto r = GvretParser::parseFile(path);   take(out, r); break; }
         case LogFormat::Blf:

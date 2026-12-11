@@ -44,6 +44,40 @@ private slots:
         }
     }
 
+    void outOfOrderLinesAreListed()
+    {
+        const QJsonObject truth = json("malformed/truth.json").value("out_of_order.log").toObject();
+        const CandumpParser::Result result = CandumpParser::parseFile(data("malformed/out_of_order.log"));
+        QVERIFY(result.opened);
+        QVERIFY(result.errors.isEmpty());
+        // frames that go back in time are still frames, so all of them are kept
+        QCOMPARE(result.frames.size(), truth.value("valid_frames").toInt());
+
+        const QJsonArray lines = truth.value("out_of_order_line_numbers").toArray();
+        QCOMPARE(result.outOfOrderLines.size(), lines.size());
+        for (int i = 0; i < lines.size(); i++)
+            QCOMPARE(result.outOfOrderLines[i], lines[i].toInt());
+    }
+
+    void timeOrderIsCheckedOnlyAgainstReadableFrames()
+    {
+        // equal times are in order; a bad line with a late time does not make the next frame
+        // look out of order, because only frames that were read are compared
+        const CandumpParser::Result result = CandumpParser::parseData(
+            "(1.000000) can0 100#00\n"
+            "(1.000000) can0 101#00\n"
+            "(9.000000) can0 12G#00\n"
+            "(1.500000) can0 102#00\n"
+            "(0.500000) can0 103#00\n");
+        QCOMPARE(result.frames.size(), 4);
+        QCOMPARE(result.errors.size(), 1);
+        QCOMPARE(result.outOfOrderLines, QList<int>({5}));
+
+        // garbage.log has bad lines with late times between frames that are in order
+        QVERIFY(CandumpParser::parseFile(data("malformed/garbage.log")).outOfOrderLines.isEmpty());
+        QVERIFY(CandumpParser::parseFile(data("classic/sample_candump.log")).outOfOrderLines.isEmpty());
+    }
+
     void classicFramesReadBack()
     {
         const CandumpParser::Result result = CandumpParser::parseFile(data("classic/sample_candump.log"));

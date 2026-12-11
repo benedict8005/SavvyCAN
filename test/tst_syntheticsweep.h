@@ -71,6 +71,7 @@ private slots:
         QTest::newRow("jitter") << "jitter/jitter.asc" << "jitter/jitter_candump.log";
         QTest::newRow("reverse") << "reverse/reverse.asc" << "reverse/reverse_candump.log";
         QTest::newRow("errors") << "errors/errors.asc" << "errors/errors_candump.log";
+        QTest::newRow("faults") << "faults/faults.asc" << "faults/faults_candump.log";
     }
     void copiesOfTheSameCaptureAgree()
     {
@@ -182,6 +183,107 @@ private slots:
         QCOMPARE(brs, t.value("brs_frames").toInt());
         QCOMPARE(esi, t.value("esi_frames").toInt());
         QCOMPARE(ext, t.value("extended_id_frames").toInt());
+    }
+
+    // The two recorders of merge/: their frame counts, the time of their first frame, the bus
+    // each was recorded on, and the shared synchronisation frame at its time in each recorder.
+    void mergeRecordersMatchTruth_data()
+    {
+        QTest::addColumn<QString>("recorder");
+        QTest::addColumn<int>("bus");
+        QTest::addColumn<qint64>("syncMicros");
+        // the note in truth.json gives the sync time in each recorder's own clock
+        QTest::newRow("a (trc)") << "recorder_a" << 1 << qint64(1000000);
+        QTest::newRow("b (asc)") << "recorder_b" << 2 << qint64(750000);
+    }
+    void mergeRecordersMatchTruth()
+    {
+        QFETCH(QString, recorder);
+        QFETCH(int, bus);
+        QFETCH(qint64, syncMicros);
+        const QJsonObject t = truth("merge").value(recorder).toObject();
+        QVERIFY(!t.isEmpty());
+        const LogReader::Result r = LogReader::readFile(data("merge/" + t.value("file").toString()));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
+        QCOMPARE(r.frames.size(), t.value("frames").toInt());
+        QCOMPARE(micros(r.frames.first()), qRound64(t.value("first_frame_time").toDouble() * 1e6));
+
+        QList<qint64> syncTimes;
+        for (const CANFrame &f : r.frames)
+        {
+            QCOMPARE(f.bus, bus);
+            if (f.frameId() != 0x7FF) continue;
+            QCOMPARE(f.payload().toHex(), QByteArray("aa55000000000000"));
+            syncTimes.append(micros(f));
+        }
+        QCOMPARE(syncTimes, QList<qint64>{syncMicros});
+
+        // between them the two files hold every frame of the merge, with the sync frame twice
+        const QJsonObject merged = truth("merge").value("merged").toObject();
+        const QJsonObject all = truth("merge");
+        QCOMPARE(all.value("recorder_a").toObject().value("frames").toInt()
+                     + all.value("recorder_b").toObject().value("frames").toInt(),
+                 merged.value("frames_with_both_sync_copies").toInt());
+    }
+
+    // faults/: the ASC and candump copies agree (checked above for other folders), and the
+    // planted timing faults are where truth.json puts them: VehicleSpeed (0x200) is missing
+    // for the dropout and EngineData (0x100) changes period at the drift time.
+    void faultTimingMatchesTruth_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("asc") << "faults/faults.asc";
+        QTest::newRow("candump") << "faults/faults_candump.log";
+    }
+    void faultTimingMatchesTruth()
+    {
+        QFETCH(QString, file);
+        const LogReader::Result r = LogReader::readFile(data(file));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
+
+        QJsonObject dropout, drift;
+        for (const QJsonValue &v : truth("faults").value("faults").toArray())
+        {
+            const QString type = v.toObject().value("type").toString();
+            if (type == "dropout") dropout = v.toObject();
+            if (type == "cycle_drift") drift = v.toObject();
+        }
+        QVERIFY(!dropout.isEmpty() && !drift.isEmpty());
+        const qint64 gapFrom = qRound64(dropout.value("from_s").toDouble() * 1e6);
+        const qint64 gapTo = qRound64(dropout.value("to_s").toDouble() * 1e6);
+        const qint64 driftAt = qRound64(drift.value("from_s").toDouble() * 1e6);
+
+        QList<qint64> speed, engine;
+        for (const CANFrame &f : r.frames)
+        {
+            if (f.frameId() == 0x200) speed.append(micros(f));
+            if (f.frameId() == 0x100) engine.append(micros(f));
+        }
+        QVERIFY(!speed.isEmpty() && !engine.isEmpty());
+
+        // VehicleSpeed is sent every 20 ms except for one gap that spans the dropout
+        int gaps = 0;
+        for (int i = 1; i < speed.size(); i++)
+        {
+            QVERIFY2(speed[i] < gapFrom || speed[i] >= gapTo,
+                     qPrintable(QString("0x200 inside the dropout at %1 us").arg(speed[i])));
+            const qint64 step = speed[i] - speed[i - 1];
+            if (step == 20000) continue;
+            gaps++;
+            QVERIFY(speed[i - 1] < gapFrom && speed[i - 1] >= gapFrom - 20000);
+            QCOMPARE(speed[i], gapTo);
+        }
+        QCOMPARE(gaps, 1);
+
+        // EngineData steps 10 ms before the drift and 12 ms after it
+        for (int i = 1; i < engine.size(); i++)
+        {
+            const qint64 step = engine[i] - engine[i - 1];
+            if (engine[i] <= driftAt) QCOMPARE(step, qint64(10000));
+            else if (engine[i - 1] > driftAt) QCOMPARE(step, qint64(12000));
+        }
     }
 };
 
