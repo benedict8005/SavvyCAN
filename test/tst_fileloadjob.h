@@ -60,6 +60,24 @@ private slots:
         QTest::newRow("candump as .dat") << "malformed/wrong_extension.dat" << true << 100;
         QTest::newRow("blf") << "classic/sample.blf" << false << 3200;
         QTest::newRow("uncompressed blf") << "classic/sample_uncompressed.blf" << false << 3200;
+        QTest::newRow("canfd asc") << "canfd/canfd.asc" << true << 400;
+        QTest::newRow("canfd candump") << "canfd/canfd_candump.log" << true << 400;
+        QTest::newRow("canfd blf") << "canfd/canfd.blf" << false << 400;
+        QTest::newRow("errors asc") << "errors/errors.asc" << true << 814;
+        QTest::newRow("errors candump") << "errors/errors_candump.log" << true << 814;
+        QTest::newRow("errors blf") << "errors/errors.blf" << false << 814;
+        QTest::newRow("faults asc") << "faults/faults.asc" << true << 1509;
+        QTest::newRow("faults candump") << "faults/faults_candump.log" << true << 1509;
+        QTest::newRow("isotp asc") << "isotp/isotp_uds.asc" << true << 104;
+        QTest::newRow("isotp candump") << "isotp/isotp_uds_candump.log" << true << 104;
+        QTest::newRow("j1939 asc") << "j1939/j1939_transport.asc" << true << 1023;
+        QTest::newRow("j1939 candump") << "j1939/j1939_transport_candump.log" << true << 1023;
+        QTest::newRow("jitter asc") << "jitter/jitter.asc" << true << 1000;
+        QTest::newRow("jitter candump") << "jitter/jitter_candump.log" << true << 1000;
+        QTest::newRow("reverse asc") << "reverse/reverse.asc" << true << 1500;
+        QTest::newRow("reverse candump") << "reverse/reverse_candump.log" << true << 1500;
+        QTest::newRow("merge trc") << "merge/recorder_a.trc" << true << 501;
+        QTest::newRow("merge asc") << "merge/recorder_b.asc" << true << 251;
     }
     void sameFramesAsAutoDetect()
     {
