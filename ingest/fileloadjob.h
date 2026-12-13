@@ -9,10 +9,10 @@
 class AsyncLogLoader;
 
 // Loads a log file for the main window the same way FrameFileIO::autoDetectLoadFile does,
-// but reads the formats LogReader handles (candump, ASC, TRC, generic CSV) on a worker
-// thread so the window keeps repainting while a large file loads. Other formats, and a
-// file of those formats the new parsers read no frames from, go to the older loaders on
-// the caller's thread once the worker is done.
+// but reads candump, ASC, TRC, generic CSV and BLF files on a worker thread so the window
+// keeps repainting while a large file loads. Other formats, and a text file of those
+// formats the worker reads no frames from, go to the older loaders on the caller's thread
+// once the worker is done.
 //
 // finished() is always emitted later from the event loop, never from inside start().
 class FileLoadJob : public QObject

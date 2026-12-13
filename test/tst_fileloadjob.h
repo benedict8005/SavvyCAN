@@ -7,10 +7,11 @@
 #include <QJsonObject>
 #include "framefileio.h"
 #include "ingest/fileloadjob.h"
+#include "blfwriter.h"
 
 // Issue #2: the main window loads files through FileLoadJob. It must give the same frames
 // as FrameFileIO::autoDetectLoadFile, report bad lines the same way, and read the large
-// line-based formats off the caller's thread.
+// line-based formats and BLF files off the caller's thread.
 class TestFileLoadJob : public QObject
 {
     Q_OBJECT
@@ -58,14 +59,14 @@ private slots:
         QTest::newRow("candump") << "classic/sample_candump.log" << true << 3200;
         QTest::newRow("trc") << "classic/sample_channel1.trc" << true << 1600;
         QTest::newRow("candump as .dat") << "malformed/wrong_extension.dat" << true << 100;
-        QTest::newRow("blf") << "classic/sample.blf" << false << 3200;
-        QTest::newRow("uncompressed blf") << "classic/sample_uncompressed.blf" << false << 3200;
+        QTest::newRow("blf") << "classic/sample.blf" << true << 3200;
+        QTest::newRow("uncompressed blf") << "classic/sample_uncompressed.blf" << true << 3200;
         QTest::newRow("canfd asc") << "canfd/canfd.asc" << true << 400;
         QTest::newRow("canfd candump") << "canfd/canfd_candump.log" << true << 400;
-        QTest::newRow("canfd blf") << "canfd/canfd.blf" << false << 400;
+        QTest::newRow("canfd blf") << "canfd/canfd.blf" << true << 400;
         QTest::newRow("errors asc") << "errors/errors.asc" << true << 814;
         QTest::newRow("errors candump") << "errors/errors_candump.log" << true << 814;
-        QTest::newRow("errors blf") << "errors/errors.blf" << false << 814;
+        QTest::newRow("errors blf") << "errors/errors.blf" << true << 814;
         QTest::newRow("faults asc") << "faults/faults.asc" << true << 1509;
         QTest::newRow("faults candump") << "faults/faults_candump.log" << true << 1509;
         QTest::newRow("isotp asc") << "isotp/isotp_uds.asc" << true << 104;
@@ -151,6 +152,81 @@ private slots:
         QVERIFY(!job.loaded());
         QVERIFY(job.frames().isEmpty());
         QVERIFY(job.formatMessage().isEmpty());
+    }
+
+    void damagedBlfLoadsAsAutoDetectDoes()
+    {
+        // classic/sample.blf cut inside its second container: 2730 whole frames are left
+        // (see TestLoaderFormat::damagedBlfKeepsGoodFramesAndIsReported)
+        QFile source(data("classic/sample.blf"));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        const QByteArray whole = source.readAll();
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("cut.blf");
+        QFile cut(path);
+        QVERIFY(cut.open(QIODevice::WriteOnly));
+        cut.write(whole.left(26000));
+        cut.close();
+
+        QVector<CANFrame> expected;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(path, &expected));
+        const QString expectedProblems = FrameFileIO::lastLoadProblems();
+
+        FileLoadJob job;
+        QVERIFY(runJob(job, path));
+        QVERIFY(job.usedWorkerThread());
+        QVERIFY(job.loaded());
+        QCOMPARE(job.frames().size(), 2730);
+        QCOMPARE(job.frames().size(), expected.size());
+        QCOMPARE(job.problems(), expectedProblems);
+        for (int i = 0; i < expected.size(); i++)
+        {
+            QCOMPARE(job.frames()[i].frameId(), expected[i].frameId());
+            QCOMPARE(job.frames()[i].timeStamp().microSeconds(), expected[i].timeStamp().microSeconds());
+        }
+    }
+
+    void blfDamagedInItsFirstContainerIsNotLoaded()
+    {
+        FileLoadJob job;
+        QVERIFY(runJob(job, data("malformed/truncated.blf")));
+        QVERIFY(job.usedWorkerThread());
+        QVERIFY(!job.loaded());
+        QVERIFY(job.frames().isEmpty());
+        QCOMPARE(job.problems(), QString("1 problem: BLF file is damaged or ends early"));
+    }
+
+    void largeBlfKeepsEventLoopRunning()
+    {
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const int count = 1000000;
+        const QString path = dir.filePath("big.blf");
+        QVERIFY(TestBlfWriter::write(path, count));
+
+        FileLoadJob job;
+        QSignalSpy done(&job, &FileLoadJob::finished);
+        int ticks = 0;
+        QTimer timer;
+        connect(&timer, &QTimer::timeout, this, [&ticks]() { ticks++; });
+        timer.start(5);
+        QVERIFY(job.start(path));
+        QVERIFY(done.wait(30000));
+        timer.stop();
+
+        QCOMPARE(done.count(), 1);
+        QVERIFY(job.loaded());
+        QVERIFY(job.usedWorkerThread());
+        QVERIFY2(ticks >= 10, qPrintable(QString("timer fired %1 times").arg(ticks)));
+        QVERIFY(job.problems().isEmpty());
+        QCOMPARE(job.formatMessage(), QString("Found format: Vector BLF"));
+        QCOMPARE(job.frames().size(), count);
+        const CANFrame &last = job.frames().last();
+        QCOMPARE(int(last.frameId()), 0x100 + (count - 1) % 16);
+        QCOMPARE(last.bus, (count - 1) % 3 + 1);
+        QCOMPARE(last.payload().toHex().toUpper(), QByteArray::number((count - 1) & 0xFF, 16).rightJustified(2, '0').toUpper() + "AA55");
+        QCOMPARE(last.timeStamp().microSeconds(), quint64(count - 1) * 1000);
     }
 
     void largeFileKeepsEventLoopRunning()

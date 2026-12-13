@@ -24,7 +24,8 @@ bool FileLoadJob::start(const QString &newPath)
     // The same formats autoDetectLoadFile sends to LogReader.
     const LogFormat::Format detected = LogFormat::detectFile(filePath);
     threaded = detected == LogFormat::Candump || detected == LogFormat::Asc ||
-               detected == LogFormat::Trc || detected == LogFormat::GenericCsv;
+               detected == LogFormat::Trc || detected == LogFormat::GenericCsv ||
+               detected == LogFormat::Blf;
     if (threaded)
         reader->start(filePath);
     else
@@ -35,7 +36,7 @@ bool FileLoadJob::start(const QString &newPath)
 void FileLoadJob::onReaderDone()
 {
     const LogReader::Result &read = reader->result();
-    if (read.frames.isEmpty())
+    if (read.frames.isEmpty() && read.format != LogFormat::Blf)
     {
         // Nothing the new parser could use, for example the long candump screen format.
         loadWithOlderLoaders();
@@ -43,7 +44,8 @@ void FileLoadJob::onReaderDone()
     }
     loadedFrames = read.frames;
     problemText = read.problemSummary();
-    ok = true;
+    // as autoDetectLoadFile: a BLF file damaged before its first frame is not loaded
+    ok = !read.frames.isEmpty() || read.problems.isEmpty();
     running = false;
     emit finished();
 }

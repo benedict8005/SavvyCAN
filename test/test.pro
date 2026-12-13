@@ -53,6 +53,7 @@ HEADERS += \
     tst_asynclogloader.h \
     tst_fileloadjob.h \
     tst_loadfilters.h \
+    blfwriter.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
