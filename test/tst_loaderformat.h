@@ -123,6 +123,52 @@ private slots:
                  qPrintable(report));
     }
 
+    void damagedBlfKeepsGoodFramesAndIsReported()
+    {
+        // classic/sample.blf has two zlib containers, the first at byte 144 and the second
+        // at byte 24954. The first unpacks to 131072 bytes of 48-byte CAN objects: 2730
+        // whole frames, the 2731st running on into the second container. Cut inside the
+        // second container, the 2730 frames must come back as they are in the whole file,
+        // and the damage must be reported, not passed to the text loaders (which crashed
+        // on it).
+        QVector<CANFrame> classic;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("classic/sample.blf"), &classic));
+        QCOMPARE(classic.size(), 3200); // classic/truth.json
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
+
+        QFile source(data("classic/sample.blf"));
+        QVERIFY(source.open(QIODevice::ReadOnly));
+        const QByteArray whole = source.readAll();
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        file.write(whole.left(26000));
+        file.close();
+
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(file.fileName(), &frames));
+        QCOMPARE(frames.size(), 2730);
+        for (int i = 0; i < frames.size(); i++)
+        {
+            QCOMPARE(frames[i].frameId(), classic[i].frameId());
+            QCOMPARE(frames[i].bus, classic[i].bus);
+            QCOMPARE(frames[i].timeStamp().microSeconds(), classic[i].timeStamp().microSeconds());
+            QCOMPARE(frames[i].payload(), classic[i].payload());
+        }
+        QCOMPARE(FrameFileIO::lastLoadProblems(),
+                 QString("1 problem: BLF file is damaged or ends early"));
+    }
+
+    void blfDamagedInItsFirstContainerIsNotLoaded()
+    {
+        // malformed/truncated.blf is cut inside its only compressed container, so no
+        // complete container is left to read frames from
+        QVector<CANFrame> frames;
+        QVERIFY(!FrameFileIO::autoDetectLoadFile(data("malformed/truncated.blf"), &frames));
+        QVERIFY(frames.isEmpty());
+        QCOMPARE(FrameFileIO::lastLoadProblems(),
+                 QString("1 problem: BLF file is damaged or ends early"));
+    }
+
     void autodetectedCanFdAscKeepsItsFlags()
     {
         QFile truthFile(data("canfd/truth.json"));

@@ -341,14 +341,15 @@ bool FrameFileIO::autoDetectLoadFile(QString filename, QVector<CANFrame>* frames
         }
     }
 
+    // A file with the BLF signature is binary, and the text loaders below can crash on it, so
+    // a damaged one keeps the frames read before the damage and reports it instead.
     qDebug() << "Attempting Canalyzer BLF";
     if (isCanalyzerBLF(filename))
     {
-        if (loadCanalyzerBLF(filename, frames))
-        {
-            qDebug() << "Loaded as Canalyzer BLF successfully!";
-            return true;
-        }
+        const LogReader::Result read = LogReader::readFile(filename);
+        frames->append(read.frames);
+        lastLoadProblemsText = read.problemSummary();
+        return !read.frames.isEmpty() || read.problems.isEmpty();
     }
 
     qDebug() << "Attempting native CSV";
