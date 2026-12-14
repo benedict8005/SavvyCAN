@@ -129,6 +129,41 @@ private slots:
         QCOMPARE(job.problems(), QString("%1 problems: ").arg(lines.size()) + expected.join("; "));
     }
 
+    void outOfOrderLogIsReportedAsAutoDetectDoes()
+    {
+        // malformed/truth.json: 40 valid frames, time goes back at lines 21 and 31
+        QFile truthFile(data("malformed/truth.json"));
+        QVERIFY(truthFile.open(QIODevice::ReadOnly));
+        const QJsonObject truth = QJsonDocument::fromJson(truthFile.readAll()).object()
+                                      .value("out_of_order.log").toObject();
+        QStringList lines;
+        for (const QJsonValue &v : truth.value("out_of_order_line_numbers").toArray())
+            lines << QString::number(v.toInt());
+        const QString expected =
+            QString("Not in time order: %1 frames are earlier than the frame before them (lines %2)")
+                .arg(lines.size()).arg(lines.join(", "));
+
+        QVector<CANFrame> autoFrames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("malformed/out_of_order.log"), &autoFrames));
+        QCOMPARE(FrameFileIO::lastLoadOrderNotice(), expected);
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
+
+        FileLoadJob job;
+        QVERIFY(runJob(job, data("malformed/out_of_order.log")));
+        QVERIFY(job.loaded());
+        QVERIFY(job.usedWorkerThread());
+        QCOMPARE(job.frames().size(), truth.value("valid_frames").toInt());
+        QCOMPARE(job.orderNotice(), expected);
+        QVERIFY(job.problems().isEmpty());
+
+        // a file in order clears the notice left by the previous load
+        QVERIFY(runJob(job, data("classic/sample_candump.log")));
+        QVERIFY(job.orderNotice().isEmpty());
+        autoFrames.clear();
+        QVERIFY(FrameFileIO::autoDetectLoadFile(data("classic/sample_candump.log"), &autoFrames));
+        QVERIFY(FrameFileIO::lastLoadOrderNotice().isEmpty());
+    }
+
     void expandedCandumpFallsBackToOlderLoader()
     {
         // the long "candump" screen format: the new parser reads nothing from it

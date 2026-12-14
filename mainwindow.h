@@ -238,7 +238,8 @@ private:
     void manageRowExpansion();
     void disableAutoRowExpansion();
     void showLoadedFile(bool loadResult, const QVector<CANFrame> &loadedFrames, const QString &name,
-                        const QString &formatMessage, const QString &problems);
+                        const QString &formatMessage, const QString &problems,
+                        const QString &orderNotice);
     void createSenderRow();
     void processSenderCellChange(int line, int col);
 };

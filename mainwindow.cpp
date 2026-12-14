@@ -1179,7 +1179,7 @@ void MainWindow::handleLoadFile()
         msgBox.exec();
     }
     showLoadedFile(loadResult, tempFrames, shortName, FrameFileIO::detectedFormatMessage(path),
-                   FrameFileIO::lastLoadProblems());
+                   FrameFileIO::lastLoadProblems(), FrameFileIO::lastLoadOrderNotice());
 }
 
 void MainWindow::handleDroppedFile(const QString &filename)
@@ -1218,11 +1218,12 @@ void MainWindow::finishFileLoad()
     }
 
     showLoadedFile(fileLoadJob->loaded(), fileLoadJob->frames(), fileLoadName,
-                   fileLoadJob->formatMessage(), fileLoadJob->problems());
+                   fileLoadJob->formatMessage(), fileLoadJob->problems(), fileLoadJob->orderNotice());
 }
 
 void MainWindow::showLoadedFile(bool loadResult, const QVector<CANFrame> &loadedFrames, const QString &name,
-                                const QString &formatMessage, const QString &problems)
+                                const QString &formatMessage, const QString &problems,
+                                const QString &orderNotice)
 {
     if (!loadResult)
     {
@@ -1253,6 +1254,9 @@ void MainWindow::showLoadedFile(bool loadResult, const QVector<CANFrame> &loaded
         emit framesUpdated(-1);
         if (!problems.isEmpty())
             QMessageBox::warning(this, tr("Some lines were not loaded"), problems);
+        // The frames are kept in file order; the user is only told the times go back.
+        if (!orderNotice.isEmpty())
+            QMessageBox::information(this, tr("Log is not in time order"), orderNotice);
     }
 }
 

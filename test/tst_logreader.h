@@ -81,6 +81,26 @@ private slots:
         QVERIFY(LogReader::readFile(data("classic/sample_candump.log")).outOfOrderLines.isEmpty());
     }
 
+    void orderSummaryNamesTheLinesThatGoBack()
+    {
+        // malformed/truth.json: out_of_order_line_numbers 21 and 31
+        const LogReader::Result r = LogReader::readFile(data("malformed/out_of_order.log"));
+        QCOMPARE(r.orderSummary(),
+                 QString("Not in time order: 2 frames are earlier than the frame before them "
+                         "(lines 21, 31)"));
+        QCOMPARE(r.orderSummary(1),
+                 QString("Not in time order: 2 frames are earlier than the frame before them "
+                         "(lines 21 and 1 more)"));
+
+        LogReader::Result one;
+        one.outOfOrderLines = {21};
+        QCOMPARE(one.orderSummary(),
+                 QString("Not in time order: 1 frame is earlier than the frame before it (line 21)"));
+
+        QVERIFY(LogReader::readFile(data("classic/sample_candump.log")).orderSummary().isEmpty());
+        QVERIFY(LogReader::readFile(data("malformed/garbage.log")).orderSummary().isEmpty());
+    }
+
     void truncatedBlfKeepsGoodFramesAndReportsDamage()
     {
         const LogReader::Result r = LogReader::readFile(data("malformed/truncated.blf"));

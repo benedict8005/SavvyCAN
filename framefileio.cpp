@@ -163,10 +163,16 @@ bool FrameFileIO::saveFrameFile(QString &fileName, const QVector<CANFrame>* fram
 
 static QString lastFormatMessageText;
 static QString lastLoadProblemsText;
+static QString lastLoadOrderText;
 
 QString FrameFileIO::lastLoadProblems()
 {
     return lastLoadProblemsText;
+}
+
+QString FrameFileIO::lastLoadOrderNotice()
+{
+    return lastLoadOrderText;
 }
 
 QString FrameFileIO::lastFormatMessage()
@@ -240,7 +246,11 @@ bool FrameFileIO::pickLoadFile(QString &path, int &filterIndex)
 
 bool FrameFileIO::loadWithFilter(int filterIndex, const QString &path, QVector<CANFrame>* frames)
 {
-    if (filterIndex != 0) lastLoadProblemsText.clear();
+    if (filterIndex != 0)
+    {
+        lastLoadProblemsText.clear();
+        lastLoadOrderText.clear();
+    }
     switch (filterIndex)
     {
     case 0: return autoDetectLoadFile(path, frames);
@@ -282,6 +292,7 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
     {
         lastFormatMessageText = detectedFormatMessage(filename);
         lastLoadProblemsText.clear();
+        lastLoadOrderText.clear();
 
         QProgressDialog progress(qApp->activeWindow());
         progress.setWindowModality(Qt::WindowModal);
@@ -324,6 +335,7 @@ bool FrameFileIO::loadFrameFile(QString &fileName, QVector<CANFrame>* frameCache
 bool FrameFileIO::autoDetectLoadFile(QString filename, QVector<CANFrame>* frames)
 {
     lastLoadProblemsText.clear();
+    lastLoadOrderText.clear();
 
     // Formats read through LogReader report the lines they could not read. Candump and ASC go
     // this way so far, as are TRC and generic CSV. A file it gets no frames from (such as the long candump screen format)
@@ -337,6 +349,7 @@ bool FrameFileIO::autoDetectLoadFile(QString filename, QVector<CANFrame>* frames
         {
             frames->append(read.frames);
             lastLoadProblemsText = read.problemSummary();
+            lastLoadOrderText = read.orderSummary();
             return true;
         }
     }

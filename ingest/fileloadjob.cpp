@@ -18,6 +18,7 @@ bool FileLoadJob::start(const QString &newPath)
     filePath = newPath;
     loadedFrames.clear();
     problemText.clear();
+    orderText.clear();
     formatText = FrameFileIO::detectedFormatMessage(filePath);
     ok = false;
 
@@ -44,6 +45,7 @@ void FileLoadJob::onReaderDone()
     }
     loadedFrames = read.frames;
     problemText = read.problemSummary();
+    orderText = read.orderSummary();
     // as autoDetectLoadFile: a BLF file damaged before its first frame is not loaded
     ok = !read.frames.isEmpty() || read.problems.isEmpty();
     running = false;
@@ -58,6 +60,7 @@ void FileLoadJob::loadWithOlderLoaders()
     {
         ok = FrameFileIO::autoDetectLoadFile(filePath, &loadedFrames);
         problemText = FrameFileIO::lastLoadProblems();
+        orderText = FrameFileIO::lastLoadOrderNotice();
     }
     running = false;
     emit finished();

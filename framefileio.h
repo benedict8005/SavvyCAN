@@ -45,6 +45,10 @@ public:
     //("4 problems: line 11: bad hex ID; ..."). Empty when there were none or the file was
     //read by one of the older loaders, which do not report lines.
     static QString lastLoadProblems();
+    //"Not in time order: 2 frames are earlier than the frame before them (lines 21, 31)" when the
+    //most recent autoDetectLoadFile() found frames whose time goes back. The frames are kept.
+    //Empty when the file is in order or its format does not check this.
+    static QString lastLoadOrderNotice();
     //Shows lastLoadProblems() in a warning box. Does nothing when it is empty.
     static void showLoadProblems(QWidget *parent);
     static bool saveFrameFile(QString &, const QVector<CANFrame>*);

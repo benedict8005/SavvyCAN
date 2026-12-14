@@ -32,6 +32,8 @@ public:
     const QVector<CANFrame> &frames() const { return loadedFrames; }
     // "4 problems: line 11: bad hex ID; ..." or empty, as FrameFileIO::lastLoadProblems().
     const QString &problems() const { return problemText; }
+    // "Not in time order: ..." or empty, as FrameFileIO::lastLoadOrderNotice().
+    const QString &orderNotice() const { return orderText; }
     // "Found format: Vector ASC", or empty when the content was not recognised.
     const QString &formatMessage() const { return formatText; }
 
@@ -46,6 +48,7 @@ private:
     QString filePath;
     QVector<CANFrame> loadedFrames;
     QString problemText;
+    QString orderText;
     QString formatText;
     bool running = false;
     bool ok = false;
