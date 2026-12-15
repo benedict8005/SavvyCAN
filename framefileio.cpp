@@ -2115,7 +2115,7 @@ bool FrameFileIO::isNativeCSVFile(QString filename)
             if (line.length() > 2)
             {
                 QList<QByteArray> tokens = line.split(',');
-                if (tokens.length() >= 5)
+                if (tokens.length() >= (fileVersion == 2 ? 6 : 5)) //V2 has the Dir column as well
                 {
                     if (fileVersion == 1)
                     {
@@ -2175,7 +2175,7 @@ bool FrameFileIO::loadNativeCSVFile(QString filename, QVector<CANFrame>* frames)
         if (line.length() > 2)
         {
             QList<QByteArray> tokens = line.split(',');
-            if (tokens.length() >= 5)
+            if (tokens.length() >= (fileVersion == 2 ? 6 : 5)) //V2 has the Dir column as well
             {
                 bool hasTimestamp;
                 quint64 tstamp = tokens[0].toULongLong(&hasTimestamp);
