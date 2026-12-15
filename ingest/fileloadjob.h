@@ -9,8 +9,8 @@
 class AsyncLogLoader;
 
 // Loads a log file for the main window the same way FrameFileIO::autoDetectLoadFile does,
-// but reads candump, ASC, TRC, generic CSV and BLF files on a worker thread so the window
-// keeps repainting while a large file loads. Other formats, and a text file of those
+// but reads candump, ASC, TRC, GVRET, generic CSV and BLF files on a worker thread so the
+// window keeps repainting while a large file loads. Other formats, and a text file of those
 // formats the worker reads no frames from, go to the older loaders on the caller's thread
 // once the worker is done.
 //

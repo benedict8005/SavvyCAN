@@ -109,6 +109,55 @@ private slots:
         QCOMPARE(job.formatMessage(), FrameFileIO::detectedFormatMessage(data(file)));
     }
 
+    void gvretLogsLoadOnTheWorkerAsTheOlderLoaderReadsThem_data()
+    {
+        QTest::addColumn<QString>("source"); // saved as GVRET first when it is not one already
+        QTest::addColumn<int>("count");
+        // the recorded log in examples has no Dir column and 12974 lines after its header
+        QTest::newRow("version 1 recording") << "../../../examples/GVRET_Log.csv" << 12974;
+        // frame counts from each truth.json
+        QTest::newRow("classic") << "classic/sample_candump.log" << 3200;
+        QTest::newRow("j1939") << "j1939/j1939_transport_candump.log" << 1023;
+        QTest::newRow("reverse") << "reverse/reverse_candump.log" << 1500;
+    }
+    void gvretLogsLoadOnTheWorkerAsTheOlderLoaderReadsThem()
+    {
+        QFETCH(QString, source);
+        QFETCH(int, count);
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        QString path = data(source);
+        if (!source.endsWith(".csv"))
+        {
+            QVector<CANFrame> original;
+            QVERIFY(FrameFileIO::autoDetectLoadFile(path, &original));
+            path = dir.filePath("saved.csv");
+            QVERIFY(FrameFileIO::saveNativeCSVFile(path, &original));
+        }
+        QVector<CANFrame> older;
+        QVERIFY(FrameFileIO::loadNativeCSVFile(path, &older));
+
+        FileLoadJob job;
+        QVERIFY(runJob(job, path));
+        QVERIFY(job.loaded());
+        QVERIFY(job.usedWorkerThread());
+        QVERIFY2(job.problems().isEmpty(), qPrintable(job.problems()));
+        QCOMPARE(job.formatMessage(), QString("Found format: GVRET CSV"));
+        QCOMPARE(job.frames().size(), count);
+        QCOMPARE(older.size(), count);
+        for (int i = 0; i < count; i++)
+        {
+            const CANFrame &a = job.frames()[i];
+            const CANFrame &b = older[i];
+            QCOMPARE(a.frameId(), b.frameId());
+            QCOMPARE(a.hasExtendedFrameFormat(), b.hasExtendedFrameFormat());
+            QCOMPARE(a.bus, b.bus);
+            QCOMPARE(a.isReceived, b.isReceived);
+            QCOMPARE(a.timeStamp().microSeconds(), b.timeStamp().microSeconds());
+            QCOMPARE(a.payload(), b.payload());
+        }
+    }
+
     void badLinesAreReported()
     {
         QFile truthFile(data("malformed/truth.json"));

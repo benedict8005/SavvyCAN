@@ -26,7 +26,7 @@ bool FileLoadJob::start(const QString &newPath)
     const LogFormat::Format detected = LogFormat::detectFile(filePath);
     threaded = detected == LogFormat::Candump || detected == LogFormat::Asc ||
                detected == LogFormat::Trc || detected == LogFormat::GenericCsv ||
-               detected == LogFormat::Blf;
+               detected == LogFormat::GvretCsv || detected == LogFormat::Blf;
     if (threaded)
         reader->start(filePath);
     else

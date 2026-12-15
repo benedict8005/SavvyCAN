@@ -96,6 +96,43 @@ private slots:
             QVERIFY2(report.contains(QString("line %1:").arg(lines[i].toInt())), qPrintable(report));
     }
 
+    void badGvretLinesAreReported()
+    {
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        file.write("Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8\n"
+                   "1000,00000100,false,Rx,0,2,01,02,\n"
+                   "2000,00000100,false,Rx\n"             // 3: cut short
+                   "3000,00000100,false,Rx,0,2,01,GG,\n"  // 4
+                   "4000,18FEF100,true,Tx,2,1,AA,\n");
+        file.close();
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(file.fileName(), &frames));
+        QCOMPARE(frames.size(), 2);
+        QCOMPARE(frames[0].bus, 0);
+        QCOMPARE(frames[1].bus, 2);
+        QCOMPARE(frames[1].timeStamp().microSeconds(), qint64(4000));
+        QVERIFY(!frames[1].isReceived);
+        QCOMPARE(FrameFileIO::lastLoadProblems(),
+                 QString("2 problems: line 3: missing fields; line 4: non-hex data"));
+    }
+
+    void gvretWithoutTimesStillLoads()
+    {
+        // only the older loader makes up times for a log that has none
+        QTemporaryFile file;
+        QVERIFY(file.open());
+        file.write("Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8\n"
+                   ",0000013B,false,Rx,0,1,AA\n"
+                   ",0000013C,false,Rx,0,1,BB\n");
+        file.close();
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::autoDetectLoadFile(file.fileName(), &frames));
+        QCOMPARE(frames.size(), 2);
+        QCOMPARE(frames[1].frameId(), quint32(0x13C));
+        QVERIFY(FrameFileIO::lastLoadProblems().isEmpty());
+    }
+
     void badTrcRowsAreReported()
     {
         QFile good(data("classic/sample_channel1.trc"));
