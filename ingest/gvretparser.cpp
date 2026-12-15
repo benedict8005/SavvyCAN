@@ -43,7 +43,7 @@ Result parseData(const QByteArray &content)
         }
 
         bool ok = false;
-        const qulonglong micros = fields[0].trimmed().toULongLong(&ok);
+        const qlonglong micros = fields[0].trimmed().toLongLong(&ok);
         if (!ok)
         {
             result.errors.append({lineNumber, "bad timestamp"});
@@ -109,7 +109,7 @@ Result parseData(const QByteArray &content)
         frame.setExtendedFrameFormat(ext == "true" || id > 0x7FF);
         frame.setFrameType(QCanBusFrame::DataFrame);
         frame.setPayload(payload);
-        frame.setTimeStamp(QCanBusFrame::TimeStamp(0, qint64(micros)));
+        frame.setTimeStamp(QCanBusFrame::TimeStamp(0, micros));
         frame.isReceived = received;
         result.frames.append(frame);
     }
