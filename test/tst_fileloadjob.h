@@ -57,6 +57,7 @@ private slots:
         // and malformed/truth.json
         QTest::newRow("asc") << "classic/sample.asc" << true << 3200;
         QTest::newRow("candump") << "classic/sample_candump.log" << true << 3200;
+        QTest::newRow("python-can csv") << "classic/sample.csv" << true << 3200;
         QTest::newRow("trc") << "classic/sample_channel1.trc" << true << 1600;
         QTest::newRow("candump as .dat") << "malformed/wrong_extension.dat" << true << 100;
         QTest::newRow("blf") << "classic/sample.blf" << true << 3200;
