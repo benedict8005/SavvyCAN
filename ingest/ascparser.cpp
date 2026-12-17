@@ -16,6 +16,25 @@ static bool isHex(const QByteArray &text)
     return true;
 }
 
+static bool isDecimal(const QByteArray &text)
+{
+    if (text.isEmpty()) return false;
+    for (char c : text)
+        if (c < '0' || c > '9') return false;
+    return true;
+}
+
+// Reads one data byte written in the base of the file.
+static bool readByte(const QByteArray &text, int base, char *byte)
+{
+    if (base == 10 ? !isDecimal(text) : (!isHex(text) || text.size() > 2)) return false;
+    bool ok = false;
+    const uint value = text.toUInt(&ok, base);
+    if (!ok || value > 255) return false;
+    *byte = char(value);
+    return true;
+}
+
 static bool isNumber(const QByteArray &text, double *value = nullptr)
 {
     bool ok = false;
@@ -45,7 +64,7 @@ static bool isTimedEvent(const QList<QByteArray> &tokens)
     return tokens[1] == "CAN" && tokens.size() > 3 && tokens[3].startsWith("Status:");
 }
 
-LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
+LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error, int base)
 {
     const QByteArray trimmed = rawLine.trimmed();
     if (trimmed.isEmpty() || isHeaderOrEvent(trimmed)) return Skipped;
@@ -107,13 +126,13 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     }
     const bool marked = idText.endsWith('x') || idText.endsWith('X');
     if (marked) idText.chop(1);
-    if (!isHex(idText) || idText.size() > 8)
+    if (base == 10 ? !isDecimal(idText) : (!isHex(idText) || idText.size() > 8))
     {
-        *error = "bad hex ID";
+        *error = base == 10 ? "bad decimal ID" : "bad hex ID";
         return Bad;
     }
-    const quint32 id = idText.toUInt(nullptr, 16);
-    if (id > 0x1FFFFFFF)
+    const quint32 id = idText.toUInt(&ok, base);
+    if (!ok || id > 0x1FFFFFFF)
     {
         *error = "ID too large";
         return Bad;
@@ -174,15 +193,17 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     }
 
     QByteArray payload;
+    const char *badData = base == 10 ? "non-decimal data" : "non-hex data";
+    char value = 0;
     if (!remote)
     {
         if (tokens.size() - firstData < length)
         {
             // check the bytes that are there before complaining about their number
             for (int i = firstData; i < tokens.size(); i++)
-                if (!isHex(tokens[i]) || tokens[i].size() > 2)
+                if (!readByte(tokens[i], base, &value))
                 {
-                    *error = "non-hex data";
+                    *error = badData;
                     return Bad;
                 }
             *error = "fewer data bytes than the length";
@@ -190,13 +211,12 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         }
         for (int i = 0; i < length; i++)
         {
-            const QByteArray &byte = tokens[firstData + i];
-            if (!isHex(byte) || byte.size() > 2)
+            if (!readByte(tokens[firstData + i], base, &value))
             {
-                *error = "non-hex data";
+                *error = badData;
                 return Bad;
             }
-            payload.append(char(byte.toInt(nullptr, 16)));
+            payload.append(value);
         }
     }
 
@@ -221,6 +241,7 @@ Result parseData(const QByteArray &content)
     result.opened = true;
     result.frames.reserve(content.count('\n')); // one frame per line at most, avoids regrowing
     int lineNumber = 0;
+    int base = 16;
     int pos = 0;
     while (pos < content.size())
     {
@@ -230,9 +251,13 @@ Result parseData(const QByteArray &content)
         pos = end + 1;
         lineNumber++;
 
+        const QByteArray trimmed = line.trimmed();
+        if (trimmed.startsWith("base "))
+            base = trimmed.simplified().split(' ')[1] == "dec" ? 10 : 16;
+
         CANFrame frame;
         QString message;
-        switch (parseLine(line, &frame, &message))
+        switch (parseLine(line, &frame, &message, base))
         {
         case Frame: result.frames.append(frame); break;
         case Skipped: break;

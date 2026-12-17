@@ -209,6 +209,87 @@ private slots:
         QCOMPARE(result.frames[0].payload().toHex(), QByteArray("aabb"));
     }
 
+    // Rewrites a "base hex" log with its ids, DLC codes and data bytes in decimal.
+    static QByteArray inDecimal(const QByteArray &hexLog)
+    {
+        QByteArray out;
+        for (const QByteArray &line : hexLog.split('\n'))
+        {
+            QList<QByteArray> t = line.simplified().split(' ');
+            if (t[0] == "base") t[1] = "dec";
+            const bool fd = t.size() > 8 && t[1] == "CANFD";
+            if (fd || (t.size() > 5 && t[3] == "Rx"))
+            {
+                const auto convert = [&t](int i) {
+                    const bool marked = t[i].endsWith('x');
+                    if (marked) t[i].chop(1);
+                    t[i] = QByteArray::number(t[i].toUInt(nullptr, 16)) + (marked ? "x" : "");
+                };
+                const int first = fd ? 9 : 6;
+                const int length = t[first - 1].toInt();
+                convert(fd ? 4 : 2);
+                if (fd) convert(7);
+                for (int i = first; i < first + length; i++) convert(i);
+            }
+            out += t.join(' ') + '\n';
+        }
+        return out;
+    }
+
+    void decimalFileReadsLikeTheHexOne_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("classic") << "classic/sample.asc";
+        QTest::newRow("can fd") << "canfd/canfd.asc";
+        QTest::newRow("extended ids") << "j1939/j1939_transport.asc";
+    }
+    void decimalFileReadsLikeTheHexOne()
+    {
+        QFETCH(QString, file);
+        QFile log(data(file));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QByteArray text = log.readAll();
+        const QByteArray decimal = inDecimal(text);
+        QVERIFY(decimal.contains("base dec"));
+
+        const AscParser::Result hex = AscParser::parseData(text);
+        const AscParser::Result dec = AscParser::parseData(decimal);
+        QVERIFY2(dec.errors.isEmpty(),
+                 dec.errors.isEmpty() ? "" : qPrintable(dec.errors[0].message));
+        QVERIFY(!hex.frames.isEmpty());
+        QCOMPARE(dec.frames.size(), hex.frames.size());
+        for (int i = 0; i < hex.frames.size(); i++)
+        {
+            QCOMPARE(dec.frames[i].frameId(), hex.frames[i].frameId());
+            QCOMPARE(dec.frames[i].hasExtendedFrameFormat(), hex.frames[i].hasExtendedFrameFormat());
+            QCOMPARE(dec.frames[i].hasFlexibleDataRateFormat(), hex.frames[i].hasFlexibleDataRateFormat());
+            QCOMPARE(dec.frames[i].payload().toHex(), hex.frames[i].payload().toHex());
+            QCOMPARE(dec.frames[i].timeStamp().microSeconds(), hex.frames[i].timeStamp().microSeconds());
+        }
+    }
+
+    void badDecimalLinesAreNumbered()
+    {
+        const AscParser::Result result = AscParser::parseData(
+            "base dec  timestamps absolute\n"
+            " 0.001000 1 256 Rx d 2 170 255\n"
+            " 0.002000 1 1A0 Rx d 1 1\n"
+            " 0.003000 1 256 Rx d 1 256\n"
+            " 0.004000 1 256 Rx d 1 AA\n"
+            " 0.005000 1 536870912x Rx d 1 1\n"
+            " 0.006000 1 99999999999x Rx d 1 1\n"
+            " 0.007000 1 256 Rx d 2 1\n");
+        QCOMPARE(result.frames.size(), 1);
+        QCOMPARE(result.frames[0].frameId(), quint32(0x100));
+        QCOMPARE(result.frames[0].payload().toHex(), QByteArray("aaff"));
+        QStringList found;
+        for (const AscParser::LineError &e : result.errors)
+            found << QString("%1 %2").arg(e.line).arg(e.message);
+        QCOMPARE(found, QStringList({"3 bad decimal ID", "4 non-decimal data", "5 non-decimal data",
+                                     "6 ID too large", "7 ID too large",
+                                     "8 fewer data bytes than the length"}));
+    }
+
     void missingFileIsNotOpened()
     {
         QVERIFY(!AscParser::parseFile("/no/such/file").opened);
