@@ -18,6 +18,8 @@
 //
 // The header line "base hex" or "base dec" says how ids and data bytes are written; a file
 // without one is read as hex. Lengths are decimal in both.
+// "timestamps relative" on that line means each time counts from the timed line before it;
+// parseData() adds them up, so frames always carry the time since the start of the log.
 //
 // Header lines (date, base, internal events, comments, trigger blocks) and event lines such
 // as "Start of measurement", chip status, system variables (SV:) and overload frames are

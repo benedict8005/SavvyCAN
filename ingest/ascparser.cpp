@@ -242,6 +242,8 @@ Result parseData(const QByteArray &content)
     result.frames.reserve(content.count('\n')); // one frame per line at most, avoids regrowing
     int lineNumber = 0;
     int base = 16;
+    bool relative = false;
+    qint64 clock = 0; // time of the last timed line of a file with relative times, in microseconds
     int pos = 0;
     while (pos < content.size())
     {
@@ -253,13 +255,26 @@ Result parseData(const QByteArray &content)
 
         const QByteArray trimmed = line.trimmed();
         if (trimmed.startsWith("base "))
+        {
             base = trimmed.simplified().split(' ')[1] == "dec" ? 10 : 16;
+            relative = trimmed.endsWith("relative");
+        }
+        else if (relative)
+        {
+            // every timed line moves the clock on, also the events and bad lines left out below
+            double step = 0;
+            if (isNumber(trimmed.simplified().split(' ')[0], &step) && step > 0)
+                clock += qRound64(step * 1000000.0);
+        }
 
         CANFrame frame;
         QString message;
         switch (parseLine(line, &frame, &message, base))
         {
-        case Frame: result.frames.append(frame); break;
+        case Frame:
+            if (relative) frame.setTimeStamp(QCanBusFrame::TimeStamp(0, clock));
+            result.frames.append(frame);
+            break;
         case Skipped: break;
         case Bad: result.errors.append({lineNumber, message}); break;
         }

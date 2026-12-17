@@ -268,6 +268,67 @@ private slots:
         }
     }
 
+    void relativeTimesAddUpToTheAbsoluteOnes_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("classic") << "classic/sample.asc";
+        QTest::newRow("can fd") << "canfd/canfd.asc";
+        QTest::newRow("error frames") << "errors/errors.asc";
+    }
+    void relativeTimesAddUpToTheAbsoluteOnes()
+    {
+        QFETCH(QString, file);
+        QFile log(data(file));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QByteArray text = log.readAll();
+
+        // the same log with each time written as the step from the timed line before it
+        QByteArray relative;
+        qint64 previous = 0;
+        for (const QByteArray &line : text.split('\n'))
+        {
+            QList<QByteArray> t = line.simplified().split(' ');
+            bool timed = false;
+            const qint64 now = qRound64(t[0].toDouble(&timed) * 1000000.0);
+            if (timed)
+            {
+                t[0] = QByteArray::number((now - previous) / 1000000.0, 'f', 6);
+                previous = now;
+            }
+            relative += t.join(' ') + '\n';
+        }
+        QVERIFY(relative.contains("timestamps absolute"));
+        relative.replace("timestamps absolute", "timestamps relative");
+
+        const AscParser::Result expected = AscParser::parseData(text);
+        const AscParser::Result result = AscParser::parseData(relative);
+        QVERIFY(result.errors.isEmpty());
+        QVERIFY(!expected.frames.isEmpty());
+        QCOMPARE(result.frames.size(), expected.frames.size());
+        for (int i = 0; i < expected.frames.size(); i++)
+        {
+            QCOMPARE(result.frames[i].timeStamp().microSeconds(),
+                     expected.frames[i].timeStamp().microSeconds());
+            QCOMPARE(result.frames[i].frameId(), expected.frames[i].frameId());
+        }
+    }
+
+    void relativeTimesCountEventsAndBadLines()
+    {
+        const AscParser::Result result = AscParser::parseData(
+            "base hex  timestamps relative\n"
+            " 0.100000 1 100 Rx d 1 AA\n"
+            " 0.200000 CAN 1 Status:chip status error active\n"
+            " 0.300000 1 100 Rx d 1 ZZ\n"
+            " 0.400000 1 100 Rx d 1 BB\n");
+        QCOMPARE(result.errors.size(), 1);
+        QCOMPARE(result.errors[0].line, 4);
+        QCOMPARE(result.frames.size(), 2);
+        QCOMPARE(result.frames[0].timeStamp().microSeconds(), qint64(100000));
+        // 0.1 + 0.2 + 0.3 + 0.4 s
+        QCOMPARE(result.frames[1].timeStamp().microSeconds(), qint64(1000000));
+    }
+
     void badDecimalLinesAreNumbered()
     {
         const AscParser::Result result = AscParser::parseData(
