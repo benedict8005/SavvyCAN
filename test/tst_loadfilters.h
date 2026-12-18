@@ -4,6 +4,7 @@
 #include <QtTest>
 #include "framefileio.h"
 #include "ingest/ascparser.h"
+#include "ascrewrite.h"
 
 // Issue #2: File > Open picks a file type from the dialog and the main window then loads the
 // file itself, through FileLoadJob for "Autodetect" and through the matching older loader
@@ -107,6 +108,57 @@ private slots:
         QVector<CANFrame> frames;
         QVERIFY(FrameFileIO::loadWithFilter(filterIndex("CANalyzer Ascii Log"), data(file), &frames));
         compareFrames(frames, expected.frames);
+    }
+
+    // Picking "CANalyzer Ascii Log" by hand uses the older ASC loader, which must follow the
+    // header line as autodetect does: "base dec" for ids and data bytes in decimal, and
+    // "timestamps relative" for times that count from the timed line before.
+    void ascEntryFollowsTheHeaderLine_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::addColumn<bool>("decimal");
+        QTest::addColumn<bool>("relative");
+        // frame counts are compared with the hex, absolute file read by the same loader
+        QTest::newRow("classic, decimal") << "classic/sample.asc" << true << false;
+        QTest::newRow("can fd, decimal") << "canfd/canfd.asc" << true << false;
+        QTest::newRow("extended ids, decimal") << "j1939/j1939_transport.asc" << true << false;
+        QTest::newRow("classic, relative") << "classic/sample.asc" << false << true;
+        QTest::newRow("can fd, relative") << "canfd/canfd.asc" << false << true;
+        QTest::newRow("error frames, relative") << "errors/errors.asc" << false << true;
+        QTest::newRow("classic, decimal and relative") << "classic/sample.asc" << true << true;
+    }
+    void ascEntryFollowsTheHeaderLine()
+    {
+        QFETCH(QString, file);
+        QFETCH(bool, decimal);
+        QFETCH(bool, relative);
+
+        QFile original(data(file));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QByteArray text = original.readAll();
+        QVERIFY(text.contains("base hex"));
+        QVERIFY(text.contains("timestamps absolute"));
+        if (decimal) text = TestAscRewrite::inDecimal(text);
+        if (relative) text = TestAscRewrite::withRelativeTimes(text);
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("rewritten.asc");
+        QFile out(path);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(text);
+        out.close();
+
+        QVector<CANFrame> expected, frames;
+        QVERIFY(FrameFileIO::loadCanalyzerASC(data(file), &expected));
+        QVERIFY(!expected.isEmpty());
+        QVERIFY(FrameFileIO::loadWithFilter(filterIndex("CANalyzer Ascii Log"), path, &frames));
+        compareFrames(frames, expected);
+        for (int i = 0; i < expected.size(); i++)
+        {
+            QCOMPARE(frames[i].hasExtendedFrameFormat(), expected[i].hasExtendedFrameFormat());
+            QCOMPARE(frames[i].hasFlexibleDataRateFormat(), expected[i].hasFlexibleDataRateFormat());
+        }
     }
 
     void unknownEntryLoadsNothing()

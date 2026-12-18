@@ -1788,6 +1788,9 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
     int verMajor;
     int verMinor;
     int verRevision;
+    int base = 16;         // "base dec" in the header: ids and data bytes are decimal
+    bool relative = false; // "timestamps relative": each time counts from the timed line before
+    qint64 clock = 0;      // time of the last timed line of a file with relative times, in microseconds
 
     thisFrame.setFrameType(QCanBusFrame::DataFrame);
     QList<QByteArray> tokens;
@@ -1806,6 +1809,19 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
             lineCounter = 0;
         }
         line = inFile->readLine();
+        const QByteArray trimmed = line.simplified();
+        if (trimmed.startsWith("base "))
+        {
+            base = trimmed.split(' ')[1] == "dec" ? 10 : 16;
+            relative = trimmed.endsWith("relative");
+        }
+        else if (relative)
+        {
+            // every timed line moves the clock on, also the events that are not frames
+            bool timed = false;
+            const double step = trimmed.split(' ')[0].toDouble(&timed);
+            if (timed && step > 0) clock += qRound64(step * 1000000.0);
+        }
         if (inHeader)
         {
             if (line.startsWith("//"))
@@ -1837,19 +1853,19 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
             {
                 if (tokens[3].toUpper().startsWith("RX") || tokens[3].toUpper().startsWith("TX"))
                 {
-                    thisFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, static_cast<uint64_t>(qRound64(tokens[0].toDouble() * 1000000.0))));
+                    thisFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, relative ? clock : static_cast<uint64_t>(qRound64(tokens[0].toDouble() * 1000000.0))));
                     if (tokens[1].contains("CAN")) //the different format I haven't seen a whole lot of, seems to support CANFD in this format
                     {
                         if (tokens[4].endsWith('x'))
                         {
                             QByteArray copied_id = tokens[4];
                             copied_id.chop(1);
-                            thisFrame.setFrameId(copied_id.toUInt(nullptr, 16));
+                            thisFrame.setFrameId(copied_id.toUInt(nullptr, base));
                             thisFrame.setExtendedFrameFormat(true);
                         }
                         else
                         {
-                            thisFrame.setFrameId(tokens[4].toUInt(nullptr, 16));
+                            thisFrame.setFrameId(tokens[4].toUInt(nullptr, base));
                             thisFrame.setExtendedFrameFormat(thisFrame.frameId() > 0x7FF);  //some .asc files have extended IDs without 'x'
                         }
 
@@ -1875,7 +1891,7 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                             {
                                 if (tokens.count() > d)
                                 {
-                                    bytes[d - 9] = static_cast<char>(tokens[d].toInt(nullptr, 16));
+                                    bytes[d - 9] = static_cast<char>(tokens[d].toInt(nullptr, base));
                                 }
                                 else //expected byte wasn't there to read. Set it zero and set error flag
                                 {
@@ -1893,7 +1909,7 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                             {
                                 if (tokens.count() > d)
                                 {
-                                    bytes[d - 10] = static_cast<char>(tokens[d].toInt(nullptr, 16));
+                                    bytes[d - 10] = static_cast<char>(tokens[d].toInt(nullptr, base));
                                 }
                                 else //expected byte wasn't there to read. Set it zero and set error flag
                                 {
@@ -1909,17 +1925,17 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                     else
                     {
                         int payloadLen = tokens[5].toInt();
-                        thisFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, static_cast<uint64_t>(qRound64(tokens[0].toDouble() * 1000000.0))));
+                        thisFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, relative ? clock : static_cast<uint64_t>(qRound64(tokens[0].toDouble() * 1000000.0))));
                         if (tokens[2].endsWith('x'))
                         {
                             QByteArray copied_id = tokens[2];
                             copied_id.chop(1);
-                            thisFrame.setFrameId(copied_id.toUInt(nullptr, 16));
+                            thisFrame.setFrameId(copied_id.toUInt(nullptr, base));
                             thisFrame.setExtendedFrameFormat(true);
                         }
                         else
                         {
-                            thisFrame.setFrameId(tokens[2].toUInt(nullptr, 16));
+                            thisFrame.setFrameId(tokens[2].toUInt(nullptr, base));
                             thisFrame.setExtendedFrameFormat(thisFrame.frameId() > 0x7FF);  //some .asc files have extended IDs without 'x'
                         }
                         QByteArray bytes(payloadLen, 0);
@@ -1941,7 +1957,7 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                         {
                             if (tokens.count() > d)
                             {
-                                bytes[d - 6] = static_cast<char>(tokens[d].toInt(nullptr, 16));
+                                bytes[d - 6] = static_cast<char>(tokens[d].toInt(nullptr, base));
                             }
                             else //expected byte wasn't there to read. Set it zero and set error flag
                             {
