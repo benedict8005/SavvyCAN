@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include "ingest/ascparser.h"
+#include "ascrewrite.h"
 
 class TestAscParser : public QObject
 {
@@ -209,33 +210,6 @@ private slots:
         QCOMPARE(result.frames[0].payload().toHex(), QByteArray("aabb"));
     }
 
-    // Rewrites a "base hex" log with its ids, DLC codes and data bytes in decimal.
-    static QByteArray inDecimal(const QByteArray &hexLog)
-    {
-        QByteArray out;
-        for (const QByteArray &line : hexLog.split('\n'))
-        {
-            QList<QByteArray> t = line.simplified().split(' ');
-            if (t[0] == "base") t[1] = "dec";
-            const bool fd = t.size() > 8 && t[1] == "CANFD";
-            if (fd || (t.size() > 5 && t[3] == "Rx"))
-            {
-                const auto convert = [&t](int i) {
-                    const bool marked = t[i].endsWith('x');
-                    if (marked) t[i].chop(1);
-                    t[i] = QByteArray::number(t[i].toUInt(nullptr, 16)) + (marked ? "x" : "");
-                };
-                const int first = fd ? 9 : 6;
-                const int length = t[first - 1].toInt();
-                convert(fd ? 4 : 2);
-                if (fd) convert(7);
-                for (int i = first; i < first + length; i++) convert(i);
-            }
-            out += t.join(' ') + '\n';
-        }
-        return out;
-    }
-
     void decimalFileReadsLikeTheHexOne_data()
     {
         QTest::addColumn<QString>("file");
@@ -249,7 +223,7 @@ private slots:
         QFile log(data(file));
         QVERIFY(log.open(QIODevice::ReadOnly));
         const QByteArray text = log.readAll();
-        const QByteArray decimal = inDecimal(text);
+        const QByteArray decimal = TestAscRewrite::inDecimal(text);
         QVERIFY(decimal.contains("base dec"));
 
         const AscParser::Result hex = AscParser::parseData(text);
@@ -282,23 +256,9 @@ private slots:
         QVERIFY(log.open(QIODevice::ReadOnly));
         const QByteArray text = log.readAll();
 
-        // the same log with each time written as the step from the timed line before it
-        QByteArray relative;
-        qint64 previous = 0;
-        for (const QByteArray &line : text.split('\n'))
-        {
-            QList<QByteArray> t = line.simplified().split(' ');
-            bool timed = false;
-            const qint64 now = qRound64(t[0].toDouble(&timed) * 1000000.0);
-            if (timed)
-            {
-                t[0] = QByteArray::number((now - previous) / 1000000.0, 'f', 6);
-                previous = now;
-            }
-            relative += t.join(' ') + '\n';
-        }
-        QVERIFY(relative.contains("timestamps absolute"));
-        relative.replace("timestamps absolute", "timestamps relative");
+        QVERIFY(text.contains("timestamps absolute"));
+        const QByteArray relative = TestAscRewrite::withRelativeTimes(text);
+        QVERIFY(relative.contains("timestamps relative"));
 
         const AscParser::Result expected = AscParser::parseData(text);
         const AscParser::Result result = AscParser::parseData(relative);

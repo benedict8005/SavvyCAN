@@ -54,6 +54,7 @@ HEADERS += \
     tst_fileloadjob.h \
     tst_loadfilters.h \
     blfwriter.h \
+    ascrewrite.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
