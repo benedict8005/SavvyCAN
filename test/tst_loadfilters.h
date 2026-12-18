@@ -3,6 +3,7 @@
 
 #include <QtTest>
 #include "framefileio.h"
+#include "ingest/ascparser.h"
 
 // Issue #2: File > Open picks a file type from the dialog and the main window then loads the
 // file itself, through FileLoadJob for "Autodetect" and through the matching older loader
@@ -84,6 +85,28 @@ private slots:
         QVERIFY(FrameFileIO::loadWithFilter(index, data(file), &frames));
         QCOMPARE(frames.size(), count);
         compareFrames(frames, expected);
+    }
+
+    // The older ASC loader must keep the time written in the file: " 1.003000" is 1003000 us,
+    // not 1002999 as cutting off the fraction of 1.003 * 1000000 gives. AscParser reads the
+    // same text to the nearest microsecond.
+    void ascEntryKeepsTheTimesInTheFile_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("classic") << "classic/sample.asc";
+        QTest::newRow("can fd") << "canfd/canfd.asc";
+        QTest::newRow("extended ids") << "j1939/j1939_transport.asc";
+    }
+    void ascEntryKeepsTheTimesInTheFile()
+    {
+        QFETCH(QString, file);
+        const AscParser::Result expected = AscParser::parseFile(data(file));
+        QVERIFY(expected.errors.isEmpty());
+        QVERIFY(!expected.frames.isEmpty());
+
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::loadWithFilter(filterIndex("CANalyzer Ascii Log"), data(file), &frames));
+        compareFrames(frames, expected.frames);
     }
 
     void unknownEntryLoadsNothing()
