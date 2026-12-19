@@ -47,6 +47,19 @@ private slots:
         QVERIFY(r.frames[0].isReceived);
     }
 
+    void negativeTimeIsKept()
+    {
+        // the older reader accepts these, so a log that loaded before must not lose frames
+        const GvretParser::Result r = GvretParser::parseData(
+            "Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8\n"
+            "-1000,200,false,Rx,0,1,AB,\n"
+            "1000,200,false,Rx,0,1,AC,\n");
+        QVERIFY(r.errors.isEmpty());
+        QCOMPARE(r.frames.size(), 2);
+        QCOMPARE(r.frames[0].timeStamp().microSeconds(), qint64(-1000));
+        QCOMPARE(r.frames[1].timeStamp().microSeconds(), qint64(1000));
+    }
+
     void badLinesAreNumbered()
     {
         const QByteArray csv =

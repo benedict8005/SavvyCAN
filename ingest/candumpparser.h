@@ -17,6 +17,8 @@
 // A line with 8 id digits is an extended id, a line with 3 digits a standard id.
 // Blank lines are skipped. Every other line that is not a frame is reported with its
 // 1-based line number instead of being dropped silently.
+// A frame whose time is earlier than the frame read before it is kept, and its line number
+// is listed in outOfOrderLines so the user can be told the log is not in time order.
 // As in the rest of SavvyCAN, timeStamp().microSeconds() holds the whole time and seconds() is 0.
 namespace CandumpParser
 {
@@ -30,6 +32,7 @@ namespace CandumpParser
     {
         QVector<CANFrame> frames;
         QList<LineError> errors;
+        QList<int> outOfOrderLines; // 1-based lines whose time goes back from the previous frame
         bool opened = false; // false when the file could not be opened
     };
 
