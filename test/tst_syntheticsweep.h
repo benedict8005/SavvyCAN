@@ -3,6 +3,8 @@
 
 #include <QtTest>
 #include "ingest/logreader.h"
+#include <algorithm>
+#include <cmath>
 
 // Reads the generated logs that have no test of their own through LogReader and checks them
 // against their truth.json: the frame count, and that the ASC, candump and BLF copies of the
@@ -284,6 +286,125 @@ private slots:
             if (engine[i] <= driftAt) QCOMPARE(step, qint64(10000));
             else if (engine[i - 1] > driftAt) QCOMPARE(step, qint64(12000));
         }
+    }
+
+    // jitter/: the intervals between the frames read back give the minimum, maximum, mean and
+    // population standard deviation stated in truth.json, which were worked out from the stored
+    // six-decimal times. A reader that loses or shifts the microseconds changes these figures.
+    void jitterIntervalsMatchTruth_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("asc") << "jitter/jitter.asc";
+        QTest::newRow("candump") << "jitter/jitter_candump.log";
+    }
+    void jitterIntervalsMatchTruth()
+    {
+        QFETCH(QString, file);
+        const QJsonObject t = truth("jitter");
+        const LogReader::Result r = LogReader::readFile(data(file));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
+        QCOMPARE(r.frames.size(), t.value("frames").toInt());
+
+        QList<qint64> steps;
+        for (int i = 1; i < r.frames.size(); i++)
+        {
+            QCOMPARE(r.frames[i].frameId(), uint(t.value("id").toInt()));
+            steps.append(micros(r.frames[i]) - micros(r.frames[i - 1]));
+        }
+        const qint64 shortest = *std::min_element(steps.begin(), steps.end());
+        const qint64 longest = *std::max_element(steps.begin(), steps.end());
+        QCOMPARE(shortest, qRound64(t.value("interval_min_s").toDouble() * 1e6));
+        QCOMPARE(longest, qRound64(t.value("interval_max_s").toDouble() * 1e6));
+
+        double sum = 0;
+        for (qint64 s : steps) sum += double(s);
+        const double mean = sum / steps.size();
+        double squares = 0;
+        for (qint64 s : steps) squares += (double(s) - mean) * (double(s) - mean);
+        const double spread = std::sqrt(squares / steps.size());
+        // truth.json gives both figures in seconds to six decimals, so compare whole microseconds
+        QCOMPARE(qRound64(mean), qRound64(t.value("interval_mean_s").toDouble() * 1e6));
+        QCOMPARE(qRound64(spread), qRound64(t.value("interval_std_s").toDouble() * 1e6));
+    }
+
+    // reverse/: each message is sent every cycle_ms, and its bytes read back with the layout
+    // truth.json describes: the CRC-8 of 0x210 and the sum of 0x220 in byte 7, their counters
+    // stepping by one per frame, and the constant and slowly toggling bytes of 0x230.
+    void reverseLayoutMatchesTruth_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("asc") << "reverse/reverse.asc";
+        QTest::newRow("candump") << "reverse/reverse_candump.log";
+    }
+    void reverseLayoutMatchesTruth()
+    {
+        QFETCH(QString, file);
+        const QJsonObject t = truth("reverse");
+        const LogReader::Result r = LogReader::readFile(data(file));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
+        QCOMPARE(r.frames.size(), t.value("frames").toInt());
+
+        QMap<uint, QList<CANFrame>> byId;
+        for (const CANFrame &f : r.frames) byId[f.frameId()].append(f);
+        QCOMPARE(byId.keys(), (QList<uint>{0x210, 0x220, 0x230}));
+        const qint64 cycle = t.value("cycle_ms").toInt() * 1000;
+        for (const QList<CANFrame> &frames : byId)
+        {
+            QCOMPARE(frames.size(), r.frames.size() / 3);
+            for (int i = 1; i < frames.size(); i++)
+                QCOMPARE(micros(frames[i]) - micros(frames[i - 1]), cycle);
+        }
+
+        // CRC-8 SAE J1850: polynomial 0x1D, initial 0xFF, final xor 0xFF, over bytes 0 to 6
+        auto crc8 = [](const QByteArray &d) {
+            quint8 c = 0xFF;
+            for (int i = 0; i < 7; i++)
+            {
+                c ^= quint8(d[i]);
+                for (int b = 0; b < 8; b++) c = (c & 0x80) ? quint8((c << 1) ^ 0x1D) : quint8(c << 1);
+            }
+            return quint8(c ^ 0xFF);
+        };
+        const QList<CANFrame> &powertrain = byId[0x210];
+        for (int i = 0; i < powertrain.size(); i++)
+        {
+            const QByteArray d = powertrain[i].payload();
+            QCOMPARE(d.size(), 8);
+            QVERIFY2(quint8(d[7]) == crc8(d), qPrintable(QString("CRC of 0x210 frame %1").arg(i)));
+            // counter in bits 20 to 23, the high nibble of byte 2
+            QCOMPARE((quint8(d[2]) >> 4), i % 16);
+        }
+
+        const QList<CANFrame> &hydraulics = byId[0x220];
+        for (int i = 0; i < hydraulics.size(); i++)
+        {
+            const QByteArray d = hydraulics[i].payload();
+            QCOMPARE(d.size(), 8);
+            int sum = 0;
+            for (int b = 0; b < 7; b++) sum += quint8(d[b]);
+            QVERIFY2(quint8(d[7]) == quint8(sum % 256), qPrintable(QString("sum of 0x220 frame %1").arg(i)));
+            QCOMPARE((quint8(d[6]) >> 4), i % 16);
+        }
+
+        const QJsonObject unknown = t.value("messages").toObject().value("0x230").toObject();
+        const int toggleByte = unknown.value("slow_toggle_byte").toObject().value("byte").toInt();
+        const int period = unknown.value("slow_toggle_byte").toObject().value("period_frames").toInt();
+        QVERIFY(period > 0);
+        const QList<CANFrame> &other = byId[0x230];
+        QList<int> changes;
+        for (int i = 0; i < other.size(); i++)
+        {
+            const QByteArray d = other[i].payload();
+            QCOMPARE(d.size(), 8);
+            QCOMPARE(quint8(d[0]), quint8(0xA5));
+            QCOMPARE(quint8(d[1]), quint8(0x00));
+            for (int b = 4; b < 8; b++) QCOMPARE(quint8(d[b]), quint8(0x00));
+            if (i > 0 && d[toggleByte] != other[i - 1].payload()[toggleByte]) changes.append(i);
+        }
+        QVERIFY(!changes.isEmpty());
+        for (int k = 0; k < changes.size(); k++) QCOMPARE(changes[k], (k + 1) * period);
     }
 };
 
