@@ -161,6 +161,72 @@ private slots:
         }
     }
 
+    // The CAN FD sample picked by hand as "CANalyzer Ascii Log" must give every frame the payload
+    // length, FD mark, bit rate switch and error state indicator in canfd/truth.json, as the
+    // parser behind autodetect does, also when Vector tools write a symbolic name after the id.
+    void ascEntryKeepsCanFdFlags_data()
+    {
+        QTest::addColumn<bool>("named");
+        QTest::newRow("as written") << false;
+        QTest::newRow("with symbolic names") << true;
+    }
+    void ascEntryKeepsCanFdFlags()
+    {
+        QFETCH(bool, named);
+        QFile original(data("canfd/canfd.asc"));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QString text = QString::fromLatin1(original.readAll());
+        if (named)
+        {
+            const QRegularExpression fdId("( CANFD +\\d+ +[RT]x +[0-9A-F]+x?)");
+            QVERIFY(text.contains(fdId));
+            text.replace(fdId, "\\1  EngineData_1");
+        }
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("canfd.asc");
+        QFile out(path);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(text.toLatin1());
+        out.close();
+
+        const AscParser::Result expected = AscParser::parseFile(path);
+        QVERIFY(expected.errors.isEmpty());
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::loadWithFilter(filterIndex("CANalyzer Ascii Log"), path, &frames));
+        compareFrames(frames, expected.frames);
+
+        QFile truthFile(data("canfd/truth.json"));
+        QVERIFY(truthFile.open(QIODevice::ReadOnly));
+        const QJsonObject truth = QJsonDocument::fromJson(truthFile.readAll()).object();
+        const QJsonArray lengths = truth.value("payload_lengths").toArray();
+        QCOMPARE(frames.size(), lengths.size());
+        int fd = 0, brs = 0, esi = 0, ext = 0;
+        for (int i = 0; i < frames.size(); i++)
+        {
+            const CANFrame &f = frames[i];
+            QCOMPARE(f.payload().size(), lengths[i].toInt());
+            QCOMPARE(f.frameType(), QCanBusFrame::DataFrame);
+            QVERIFY2(f.hasFlexibleDataRateFormat() == expected.frames[i].hasFlexibleDataRateFormat(),
+                     qPrintable(QString("fd of frame %1").arg(i)));
+            QVERIFY2(f.hasBitrateSwitch() == expected.frames[i].hasBitrateSwitch(),
+                     qPrintable(QString("brs of frame %1").arg(i)));
+            QVERIFY2(f.hasErrorStateIndicator() == expected.frames[i].hasErrorStateIndicator(),
+                     qPrintable(QString("esi of frame %1").arg(i)));
+            QCOMPARE(f.hasExtendedFrameFormat(), expected.frames[i].hasExtendedFrameFormat());
+            if (f.hasExtendedFrameFormat()) ext++;
+            if (!f.hasFlexibleDataRateFormat()) continue;
+            fd++;
+            if (f.hasBitrateSwitch()) brs++;
+            if (f.hasErrorStateIndicator()) esi++;
+        }
+        QCOMPARE(fd, truth.value("fd_frames").toInt());
+        QCOMPARE(brs, truth.value("brs_frames").toInt());
+        QCOMPARE(esi, truth.value("esi_frames").toInt());
+        QCOMPARE(ext, truth.value("extended_id_frames").toInt());
+    }
+
     void unknownEntryLoadsNothing()
     {
         QVector<CANFrame> frames;

@@ -1869,8 +1869,23 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                             thisFrame.setExtendedFrameFormat(thisFrame.frameId() > 0x7FF);  //some .asc files have extended IDs without 'x'
                         }
 
-                        int payloadLen = tokens[8].toInt();
-                        qDebug() << "PayloadLen: " << payloadLen << " Tokens: " << tokens;
+                        // a symbolic name after the id moves the flag, length and data columns on by one
+                        const bool named = !(tokens[5].at(0) >= '0' && tokens[5].at(0) <= '9');
+                        const int col = named ? 1 : 0;
+                        if (tokens.length() < 9 + col)
+                        {
+                            foundErrors = true;
+                            continue;
+                        }
+                        // every CANFD line is a CAN FD frame, also one of 8 bytes or fewer, with its
+                        // bit rate switch and error state indicator in the two columns before the DLC
+                        thisFrame.setFrameType(QCanBusFrame::DataFrame);
+                        thisFrame.setFlexibleDataRateFormat(true);
+                        thisFrame.setBitrateSwitch(tokens[5 + col] == "1");
+                        thisFrame.setErrorStateIndicator(tokens[6 + col] == "1");
+
+                        // the length column is decimal; the DLC before it is a hex digit
+                        int payloadLen = tokens[8 + col].toInt();
                         QByteArray bytes(payloadLen, 0);
                         if (payloadLen > 64)
                         {
@@ -1952,6 +1967,10 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                         }
                         thisFrame.isReceived = tokens[3].toUpper().contains("RX");
                         thisFrame.bus = tokens[1].toInt();
+                        // the frame is reused from line to line, so clear what an earlier line set
+                        thisFrame.setFlexibleDataRateFormat(false);
+                        thisFrame.setBitrateSwitch(false);
+                        thisFrame.setErrorStateIndicator(false);
                         if (tokens[4] == "r") thisFrame.setFrameType(QCanBusFrame::RemoteRequestFrame);
                         for (int d = 6; d < (6 + payloadLen); d++)
                         {
