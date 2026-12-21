@@ -90,6 +90,8 @@ private slots:
             QVERIFY2(x.frameId() == y.frameId(), qPrintable(QString("id of frame %1").arg(i)));
             QVERIFY2(x.hasExtendedFrameFormat() == y.hasExtendedFrameFormat(), qPrintable(QString("ext of frame %1").arg(i)));
             QVERIFY2(x.hasFlexibleDataRateFormat() == y.hasFlexibleDataRateFormat(), qPrintable(QString("fd of frame %1").arg(i)));
+            QVERIFY2(x.hasBitrateSwitch() == y.hasBitrateSwitch(), qPrintable(QString("brs of frame %1").arg(i)));
+            QVERIFY2(x.hasErrorStateIndicator() == y.hasErrorStateIndicator(), qPrintable(QString("esi of frame %1").arg(i)));
             // an ASC error frame has no data, a candump one carries eight zero bytes
             if (x.frameType() != QCanBusFrame::ErrorFrame)
                 QVERIFY2(x.payload() == y.payload(), qPrintable(QString("data of frame %1").arg(i)));
@@ -135,28 +137,53 @@ private slots:
         QCOMPARE(errorTimes, expected);
     }
 
-    void canFdListMatchesTruthInCandumpAndBlf_data()
+    // The first 50 frames of canfd/ are listed in full in truth.json, and the payload length of
+    // all 400 is given. Channel 0 of the capture is bus 1 in the ASC and BLF files, which number
+    // their channels from 1, and bus 0 (can0) in the candump file.
+    void canFdListMatchesTruthInEveryFormat_data()
     {
         QTest::addColumn<QString>("file");
-        QTest::newRow("candump") << "canfd/canfd_candump.log";
-        QTest::newRow("blf") << "canfd/canfd.blf";
+        QTest::addColumn<int>("busOffset");
+        QTest::newRow("asc") << "canfd/canfd.asc" << 1;
+        QTest::newRow("candump") << "canfd/canfd_candump.log" << 0;
+        QTest::newRow("blf") << "canfd/canfd.blf" << 1;
     }
-    void canFdListMatchesTruthInCandumpAndBlf()
+    void canFdListMatchesTruthInEveryFormat()
     {
         QFETCH(QString, file);
+        QFETCH(int, busOffset);
         const QJsonObject t = truth("canfd");
         const LogReader::Result r = LogReader::readFile(data(file));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
         const QJsonArray list = t.value("frame_list").toArray();
+        QCOMPARE(list.size(), 50);
         QVERIFY(r.frames.size() >= list.size());
         for (int i = 0; i < list.size(); i++)
         {
             const QJsonArray row = list[i].toArray();
             const CANFrame &f = r.frames[i];
             QCOMPARE(micros(f), qRound64(row[0].toDouble() * 1e6));
+            QCOMPARE(f.bus, row[1].toInt() + busOffset);
             QCOMPARE(f.frameId(), quint32(row[2].toDouble()));
             QCOMPARE(f.hasExtendedFrameFormat(), row[3].toBool());
             QCOMPARE(f.hasFlexibleDataRateFormat(), row[4].toBool());
+            QCOMPARE(f.frameType() == QCanBusFrame::ErrorFrame, row[5].toBool());
             QCOMPARE(f.payload().toHex(), row[6].toString().toLatin1());
+        }
+
+        const QJsonArray lengths = t.value("payload_lengths").toArray();
+        QCOMPARE(lengths.size(), t.value("frames").toInt());
+        QCOMPARE(r.frames.size(), lengths.size());
+        for (int i = 0; i < lengths.size(); i++)
+        {
+            const CANFrame &f = r.frames[i];
+            QVERIFY2(f.payload().size() == lengths[i].toInt(),
+                     qPrintable(QString("frame %1 has %2 bytes, truth says %3")
+                                    .arg(i).arg(f.payload().size()).arg(lengths[i].toInt())));
+            QCOMPARE(f.bus, busOffset);
+            // a payload over 8 bytes can only be carried by a CAN FD frame
+            if (f.payload().size() > 8) QVERIFY(f.hasFlexibleDataRateFormat());
         }
     }
 
