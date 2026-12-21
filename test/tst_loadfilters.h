@@ -227,6 +227,46 @@ private slots:
         QCOMPARE(ext, truth.value("extended_id_frames").toInt());
     }
 
+    // python-can writes a remote frame as "r <dlc>" with no data bytes. The older loader read
+    // missing bytes for it and kept the remote type for every frame after it.
+    void ascEntryReadsRemoteFrames()
+    {
+        QFile original(data("classic/sample.asc"));
+        QVERIFY(original.open(QIODevice::ReadOnly));
+        QByteArray text = original.readAll();
+        // the first VehicleSpeed (0x200) frame becomes a remote request for its 8 bytes
+        const QByteArray line = " 0.000000 1  200             Rx   d 8 70 17 00 00 00 00 00 67";
+        QCOMPARE(text.count(line), 1);
+        text.replace(line, " 0.000000 1  200             Rx   r 8");
+
+        QTemporaryDir dir;
+        QVERIFY(dir.isValid());
+        const QString path = dir.filePath("remote.asc");
+        QFile out(path);
+        QVERIFY(out.open(QIODevice::WriteOnly));
+        out.write(text);
+        out.close();
+
+        const AscParser::Result expected = AscParser::parseFile(path);
+        QVERIFY(expected.errors.isEmpty());
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::loadWithFilter(filterIndex("CANalyzer Ascii Log"), path, &frames));
+        compareFrames(frames, expected.frames);
+
+        // classic/truth.json: 3200 frames, of which only the one rewritten is remote
+        QCOMPARE(frames.size(), 3200);
+        QCOMPARE(frames[1].frameId(), 0x200u);
+        QCOMPARE(frames[1].frameType(), QCanBusFrame::RemoteRequestFrame);
+        QVERIFY(frames[1].payload().isEmpty());
+        for (int i = 0; i < frames.size(); i++)
+        {
+            if (i == 1) continue;
+            QVERIFY2(frames[i].frameType() == QCanBusFrame::DataFrame,
+                     qPrintable(QString("type of frame %1").arg(i)));
+            QCOMPARE(frames[i].payload().size(), 8);
+        }
+    }
+
     void unknownEntryLoadsNothing()
     {
         QVector<CANFrame> frames;

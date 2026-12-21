@@ -1939,7 +1939,9 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                     }
                     else
                     {
-                        int payloadLen = tokens[5].toInt();
+                        // a remote frame carries no data; its length column is the DLC it asks for
+                        const bool remote = tokens[4] == "r";
+                        int payloadLen = remote ? 0 : tokens[5].toInt();
                         thisFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, relative ? clock : static_cast<uint64_t>(qRound64(tokens[0].toDouble() * 1000000.0))));
                         if (tokens[2].endsWith('x'))
                         {
@@ -1971,7 +1973,7 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
                         thisFrame.setFlexibleDataRateFormat(false);
                         thisFrame.setBitrateSwitch(false);
                         thisFrame.setErrorStateIndicator(false);
-                        if (tokens[4] == "r") thisFrame.setFrameType(QCanBusFrame::RemoteRequestFrame);
+                        thisFrame.setFrameType(remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
                         for (int d = 6; d < (6 + payloadLen); d++)
                         {
                             if (tokens.count() > d)
