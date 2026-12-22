@@ -176,6 +176,7 @@ HEADERS  += mainwindow.h \
     ingest/logformat.h \
     ingest/candumpparser.h \
     ingest/ascparser.h \
+    ingest/textscan.h \
     ingest/trcparser.h \
     ingest/csvparser.h \
     ingest/gvretparser.h \
