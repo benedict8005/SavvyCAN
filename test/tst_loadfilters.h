@@ -110,6 +110,50 @@ private slots:
         compareFrames(frames, expected.frames);
     }
 
+    // The older candump loader, picked by hand as "Candump/Kayak", must keep the time written
+    // in the file too: "(1.003000)" is 1003000 us, not 1002999. The expected times are read
+    // from the text of each line with integer arithmetic, so no floating point is involved.
+    void candumpEntryKeepsTheTimesInTheFile_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("classic") << "classic/sample_candump.log";
+        QTest::newRow("can fd") << "canfd/canfd_candump.log";
+        QTest::newRow("error frames") << "errors/errors_candump.log";
+        QTest::newRow("faults") << "faults/faults_candump.log";
+        QTest::newRow("iso-tp") << "isotp/isotp_uds_candump.log";
+        QTest::newRow("j1939") << "j1939/j1939_transport_candump.log";
+        QTest::newRow("jitter") << "jitter/jitter_candump.log";
+        QTest::newRow("reverse") << "reverse/reverse_candump.log";
+        QTest::newRow("out of order") << "malformed/out_of_order.log";
+        QTest::newRow("wrong extension") << "malformed/wrong_extension.dat";
+    }
+    void candumpEntryKeepsTheTimesInTheFile()
+    {
+        QFETCH(QString, file);
+        QFile in(data(file));
+        QVERIFY(in.open(QIODevice::ReadOnly));
+        QVector<qint64> expected;
+        for (const QByteArray &raw : in.readAll().split('\n'))
+        {
+            const QByteArray line = raw.trimmed();
+            if (line.isEmpty()) continue;
+            QVERIFY(line.startsWith('('));
+            const QByteArray stamp = line.mid(1, line.indexOf(')') - 1);
+            const int dot = stamp.indexOf('.');
+            QVERIFY(dot > 0);
+            const QByteArray fraction = stamp.mid(dot + 1);
+            QCOMPARE(fraction.size(), 6);
+            expected.append(stamp.left(dot).toLongLong() * 1000000 + fraction.toLongLong());
+        }
+        QVERIFY(!expected.isEmpty());
+
+        QVector<CANFrame> frames;
+        QVERIFY(FrameFileIO::loadWithFilter(filterIndex("Candump/Kayak"), data(file), &frames));
+        QCOMPARE(frames.size(), expected.size());
+        for (int i = 0; i < frames.size(); i++)
+            QCOMPARE(static_cast<qint64>(frames[i].timeStamp().microSeconds()), expected[i]);
+    }
+
     // Picking "CANalyzer Ascii Log" by hand uses the older ASC loader, which must follow the
     // header line as autodetect does: "base dec" for ids and data bytes in decimal, and
     // "timestamps relative" for times that count from the timed line before.

@@ -3890,7 +3890,7 @@ bool FrameFileIO::loadCanDumpFile(QString filename, QVector<CANFrame>* frames)
             
             thisFrame.bus = busNum;
             
-            thisFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, (uint64_t)(timeExpMatched.captured(1).toDouble(&ret) * (double)1000000.0)));
+            thisFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, static_cast<uint64_t>(qRound64(timeExpMatched.captured(1).toDouble(&ret) * 1000000.0))));
             if(!ret) continue;
 
             if (line.contains('[')) //the expanded format (second one from the above list)
