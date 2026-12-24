@@ -5,6 +5,7 @@
 #include "ingest/logreader.h"
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 // Reads the generated logs that have no test of their own through LogReader and checks them
 // against their truth.json: the frame count, and that the ASC, candump and BLF copies of the
@@ -432,6 +433,135 @@ private slots:
         }
         QVERIFY(!changes.isEmpty());
         for (int k = 0; k < changes.size(); k++) QCOMPARE(changes[k], (k + 1) * period);
+    }
+
+    // isotp/: every frame of the five UDS transfers reads back with the bytes truth.json
+    // lists. Each request is a single frame on request_id at its start time; each response
+    // starts 10 ms later on response_id, as a single frame or as a first frame answered by a
+    // flow control 0.5 ms after it and followed by consecutive frames 1 ms apart. The test
+    // takes the frames apart itself, so it checks the reader and not an ISO-TP decoder.
+    // The rest is the background 0x1A0 frame, every 100 ms with its counter in byte 0.
+    void isotpTransfersMatchTruth_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("asc") << "isotp/isotp_uds.asc";
+        QTest::newRow("candump") << "isotp/isotp_uds_candump.log";
+    }
+    void isotpTransfersMatchTruth()
+    {
+        QFETCH(QString, file);
+        const QJsonObject t = truth("isotp");
+        const LogReader::Result r = LogReader::readFile(data(file));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
+        QCOMPARE(r.frames.size(), t.value("total_frames").toInt());
+
+        const uint requestId = uint(t.value("request_id").toInt());
+        const uint responseId = uint(t.value("response_id").toInt());
+        QList<CANFrame> requests, responses, background;
+        for (const CANFrame &f : r.frames)
+        {
+            QVERIFY(!f.hasExtendedFrameFormat());
+            QCOMPARE(f.payload().size(), 8);
+            if (f.frameId() == requestId) requests.append(f);
+            else if (f.frameId() == responseId) responses.append(f);
+            else background.append(f);
+        }
+
+        for (int i = 0; i < background.size(); i++)
+        {
+            QCOMPARE(background[i].frameId(), 0x1A0u);
+            QCOMPARE(micros(background[i]), qint64(i) * 100000);
+            QCOMPARE(background[i].payload(), QByteArray(1, char(i)) + QByteArray(7, '\0'));
+        }
+
+        const QJsonArray transfers = t.value("transfers").toArray();
+        QVERIFY(!transfers.isEmpty());
+        int usedRequests = 0, usedResponses = 0;
+        for (int n = 0; n < transfers.size(); n++)
+        {
+            const QJsonObject x = transfers[n].toObject();
+            const QString name = x.value("name").toString();
+            const qint64 start = qRound64(x.value("start_time").toDouble() * 1000000.0);
+            const qint64 end = n + 1 < transfers.size()
+                ? qRound64(transfers[n + 1].toObject().value("start_time").toDouble() * 1000000.0)
+                : std::numeric_limits<qint64>::max();
+            const QByteArray request = QByteArray::fromHex(x.value("request_hex").toString().toLatin1());
+            const QByteArray response = QByteArray::fromHex(x.value("response_hex").toString().toLatin1());
+            const QString status = x.value("status").toString();
+
+            QList<CANFrame> req, rsp;
+            for (const CANFrame &f : requests) if (micros(f) >= start && micros(f) < end) req.append(f);
+            for (const CANFrame &f : responses) if (micros(f) >= start && micros(f) < end) rsp.append(f);
+            usedRequests += req.size();
+            usedResponses += rsp.size();
+
+            // the request, a single frame padded with zeros
+            QVERIFY2(!req.isEmpty() && micros(req[0]) == start, qPrintable(name + ": request time"));
+            QByteArray single = QByteArray(1, char(request.size())) + request;
+            single.append(QByteArray(8 - single.size(), '\0'));
+            QVERIFY2(req[0].payload() == single, qPrintable(name + ": request bytes"));
+
+            QVERIFY2(!rsp.isEmpty() && micros(rsp[0]) == start + 10000, qPrintable(name + ": response time"));
+            const QByteArray head = rsp[0].payload();
+            if ((quint8(head[0]) >> 4) == 0)
+            {
+                // a single-frame response, and no flow control
+                QCOMPARE(rsp.size(), 1);
+                QCOMPARE(req.size(), 1);
+                QCOMPARE(int(quint8(head[0])), response.size());
+                QVERIFY2(head.mid(1, response.size()) == response, qPrintable(name + ": response bytes"));
+                QCOMPARE(status, QString("complete"));
+                continue;
+            }
+
+            // first frame: length in 12 bits, then 6 bytes; flow control "clear to send"
+            QCOMPARE(quint8(head[0]) >> 4, 1);
+            const int length = ((quint8(head[0]) & 0x0F) << 8) | quint8(head[1]);
+            QCOMPARE(length, response.size());
+            QCOMPARE(req.size(), 2);
+            QCOMPARE(micros(req[1]), start + 10500);
+            QCOMPARE(req[1].payload(), QByteArray(1, char(0x30)) + QByteArray(7, '\0'));
+
+            QByteArray received = head.mid(2);
+            QList<int> sequence;
+            for (int k = 1; k < rsp.size(); k++)
+            {
+                const QByteArray d = rsp[k].payload();
+                QCOMPARE(quint8(d[0]) >> 4, 2);
+                QCOMPARE(micros(rsp[k]), start + 10000 + qint64(k) * 1000);
+                sequence.append(quint8(d[0]) & 0x0F);
+                received.append(d.mid(1));
+            }
+            bool inOrder = true;
+            for (int k = 0; k < sequence.size(); k++) inOrder = inOrder && sequence[k] == ((k + 1) & 0x0F);
+
+            if (status == "complete")
+            {
+                QVERIFY2(inOrder, qPrintable(name + ": sequence"));
+                QCOMPARE(rsp.size(), 1 + (length - 6 + 6) / 7);
+                QVERIFY2(received.left(length) == response, qPrintable(name + ": response bytes"));
+                QVERIFY2(received.mid(length) == QByteArray(received.size() - length, '\0'), qPrintable(name + ": padding"));
+            }
+            else if (status == "incomplete")
+            {
+                // frames in order, but too few of them: the bytes read are the start of the response
+                QVERIFY2(inOrder, qPrintable(name + ": sequence"));
+                QVERIFY2(received.size() < length, qPrintable(name + ": should be short"));
+                QVERIFY2(response.startsWith(received), qPrintable(name + ": response bytes"));
+            }
+            else
+            {
+                // enough frames, with the sequence numbers out of order
+                QCOMPARE(status, QString("corrupted"));
+                QVERIFY2(!inOrder, qPrintable(name + ": sequence should be out of order"));
+                QVERIFY2(received.size() >= length, qPrintable(name + ": should not be short"));
+                QVERIFY2(response.startsWith(received.left(13)), qPrintable(name + ": first bytes"));
+            }
+        }
+        // every request and response frame belongs to one of the listed transfers
+        QCOMPARE(usedRequests, requests.size());
+        QCOMPARE(usedResponses, responses.size());
     }
 };
 
