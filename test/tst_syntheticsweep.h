@@ -563,6 +563,183 @@ private slots:
         QCOMPARE(usedRequests, requests.size());
         QCOMPARE(usedResponses, responses.size());
     }
+
+    // j1939/: every frame of the six transport transfers in truth.json reads back where the
+    // J1939 transport protocol puts it. A broadcast (BAM) is an announce on PGN 0xEC00 to 0xFF
+    // and data packets on 0xEB00 every 50 ms after it; a request to send (RTS) is answered by
+    // a clear to send 10 ms later, then data packets 5 ms apart from 10 ms after that and an
+    // end of message acknowledgement. Every frame has priority 7, the payload is padded with
+    // 0xFF to whole packets, and the announce carries the length, packet count and PGN. The
+    // test takes the frames apart itself, so it checks the reader and not a J1939 decoder.
+    // The rest is the EEC1-like frame (PGN 0xF004, priority 3, source 0) every 10 ms with the
+    // engine speed in bytes 3 and 4 at 0.125 rpm per bit, as the generator writes it.
+    void j1939TransfersMatchTruth_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("asc") << "j1939/j1939_transport.asc";
+        QTest::newRow("candump") << "j1939/j1939_transport_candump.log";
+    }
+    void j1939TransfersMatchTruth()
+    {
+        QFETCH(QString, file);
+        const QJsonObject t = truth("j1939");
+        const LogReader::Result r = LogReader::readFile(data(file));
+        QVERIFY(r.opened && r.recognised);
+        QVERIFY2(r.problems.isEmpty(), qPrintable(r.problemSummary()));
+        QCOMPARE(r.frames.size(), t.value("total_frames").toInt());
+
+        // 29-bit id: priority in bits 26-28, PDU format in 16-23, PDU specific in 8-15, source in 0-7
+        auto jid = [](uint pri, uint pf, uint ps, uint sa) { return (pri << 26) | (pf << 16) | (ps << 8) | sa; };
+        QList<CANFrame> transport, background;
+        for (const CANFrame &f : r.frames)
+        {
+            QVERIFY(f.hasExtendedFrameFormat());
+            QCOMPARE(f.payload().size(), 8);
+            const uint pf = (f.frameId() >> 16) & 0xFF;
+            if (pf == 0xEC || pf == 0xEB) transport.append(f);
+            else background.append(f);
+        }
+
+        QCOMPARE(background.size(), 1000);
+        for (int i = 0; i < background.size(); i++)
+        {
+            const double secs = i / 100.0;
+            const int rpm = int((2000 + 500 * std::sin(2 * M_PI * secs / 10)) / 0.125);
+            QByteArray expected(8, char(0xFF));
+            expected[3] = char(rpm & 0xFF);
+            expected[4] = char(rpm >> 8);
+            QCOMPARE(background[i].frameId(), jid(3, 0xF0, 0x04, 0x00));
+            QCOMPARE(micros(background[i]), qint64(i) * 10000);
+            QVERIFY2(background[i].payload() == expected, qPrintable(QString("EEC1 frame %1").arg(i)));
+        }
+
+        const QJsonArray transfers = t.value("transfers").toArray();
+        QCOMPARE(transfers.size(), 6);
+        int used = 0;
+        for (int n = 0; n < transfers.size(); n++)
+        {
+            const QJsonObject x = transfers[n].toObject();
+            const QString name = x.value("name").toString();
+            const QString mode = x.value("mode").toString();
+            const QString status = x.value("status").toString();
+            const qint64 start = qRound64(x.value("start_time").toDouble() * 1000000.0);
+            const qint64 end = n + 1 < transfers.size()
+                ? qRound64(transfers[n + 1].toObject().value("start_time").toDouble() * 1000000.0)
+                : std::numeric_limits<qint64>::max();
+            const uint sa = uint(x.value("source").toInt());
+            const uint da = uint(x.value("destination").toInt());
+            const uint pgn = uint(x.value("pgn").toInt());
+            const int length = x.value("length").toInt();
+            const int packets = (length + 6) / 7;
+            QByteArray payload = QByteArray::fromHex(x.value("payload_hex").toString().toLatin1());
+            QCOMPARE(payload.size(), status == "aborted" ? 0 : length);
+            payload.append(QByteArray(packets * 7 - payload.size(), char(0xFF)));
+
+            QList<CANFrame> frames;
+            for (const CANFrame &f : transport) if (micros(f) >= start && micros(f) < end) frames.append(f);
+            used += frames.size();
+            QVERIFY2(!frames.isEmpty(), qPrintable(name + ": no frames"));
+
+            // connection management: an announce, request to send or end of message holds the
+            // length, packet count and 0xFF; a clear to send holds the packet count, the next
+            // packet and two 0xFF. All end with the PGN, low byte first.
+            QByteArray pgnBytes;
+            pgnBytes.append(char(pgn & 0xFF)).append(char((pgn >> 8) & 0xFF)).append(char((pgn >> 16) & 0xFF));
+            auto cm = [&](int control) {
+                QByteArray d;
+                d.append(char(control)).append(char(length & 0xFF)).append(char(length >> 8));
+                return d.append(char(packets)).append(char(0xFF)).append(pgnBytes);
+            };
+            QByteArray clearToSend;
+            clearToSend.append(char(17)).append(char(packets)).append(char(1));
+            clearToSend.append(char(0xFF)).append(char(0xFF)).append(pgnBytes);
+            const uint to = mode == "bam" ? 0xFF : da;
+            QCOMPARE(frames[0].frameId(), jid(7, 0xEC, to, sa));
+            QCOMPARE(micros(frames[0]), start);
+            QVERIFY2(frames[0].payload() == cm(mode == "bam" ? 32 : 16), qPrintable(name + ": announce bytes"));
+
+            if (status == "aborted")
+            {
+                // a request to send that is never answered
+                QCOMPARE(mode, QString("rts"));
+                QCOMPARE(frames.size(), 1);
+                continue;
+            }
+
+            int first = 1;
+            qint64 dataStart = start + 50000, step = 50000;
+            if (mode == "rts")
+            {
+                // clear to send all packets from packet 1, sent by the destination
+                QVERIFY(frames.size() >= 2);
+                QCOMPARE(frames[1].frameId(), jid(7, 0xEC, sa, da));
+                QCOMPARE(micros(frames[1]), start + 10000);
+                QVERIFY2(frames[1].payload() == clearToSend, qPrintable(name + ": clear to send bytes"));
+                first = 2;
+                dataStart = start + 20000;
+                step = 5000;
+            }
+
+            QList<int> sequence;
+            for (int k = first; k < frames.size(); k++)
+            {
+                const QByteArray d = frames[k].payload();
+                if (((frames[k].frameId() >> 16) & 0xFF) == 0xEC) break;
+                QCOMPARE(frames[k].frameId(), jid(7, 0xEB, to, sa));
+                const int s = quint8(d[0]);
+                QVERIFY2(s >= 1 && s <= packets, qPrintable(name + ": sequence number"));
+                // each packet holds the seven payload bytes of its own sequence number
+                QVERIFY2(d.mid(1) == payload.mid((s - 1) * 7, 7), qPrintable(name + QString(": packet %1 bytes").arg(s)));
+                sequence.append(s);
+            }
+            const int dataFrames = sequence.size();
+            QList<int> sorted = sequence;
+            std::sort(sorted.begin(), sorted.end());
+            const bool inOrder = sorted == sequence;
+
+            // packets sit on the data grid: by sequence number when in order (a dropped packet
+            // leaves a gap), by position when they were sent out of order
+            for (int k = 0; k < dataFrames; k++)
+            {
+                const int slot = inOrder ? sequence[k] : k + 1;
+                QCOMPARE(micros(frames[first + k]), dataStart + qint64(slot - 1) * step);
+            }
+
+            if (status == "complete")
+            {
+                QVERIFY2(inOrder && dataFrames == packets, qPrintable(name + ": packets"));
+                QByteArray received;
+                for (int k = 0; k < dataFrames; k++) received.append(frames[first + k].payload().mid(1));
+                QVERIFY2(received == payload, qPrintable(name + ": payload"));
+            }
+            else if (status == "incomplete")
+            {
+                QVERIFY2(inOrder && dataFrames < packets, qPrintable(name + ": should be short"));
+            }
+            else
+            {
+                QCOMPARE(status, QString("corrupted"));
+                QVERIFY2(!inOrder, qPrintable(name + ": should be out of order"));
+                QCOMPARE(dataFrames, packets);
+            }
+
+            if (mode == "rts")
+            {
+                // the destination acknowledges the whole message after the last packet
+                QCOMPARE(frames.size(), first + dataFrames + 1);
+                const CANFrame &eom = frames.last();
+                QCOMPARE(eom.frameId(), jid(7, 0xEC, sa, da));
+                QCOMPARE(micros(eom), dataStart + qint64(packets) * step);
+                QVERIFY2(eom.payload() == cm(19), qPrintable(name + ": end of message bytes"));
+            }
+            else
+            {
+                QCOMPARE(frames.size(), first + dataFrames);
+            }
+        }
+        // every transport frame belongs to one of the listed transfers
+        QCOMPARE(used, transport.size());
+    }
 };
 
 #endif // TST_SYNTHETICSWEEP_H
