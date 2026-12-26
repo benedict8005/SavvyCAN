@@ -3925,25 +3925,39 @@ bool FrameFileIO::loadCanDumpFile(QString filename, QVector<CANFrame>* frames)
                     continue;
                 }
 
-                /* ID */
-                thisFrame.setFrameId(static_cast<uint32_t>(IdValExpMatched.captured(1).toInt(&ret, 16)));
-                if (IdValExpMatched.captured(1).length() > 3)
-                {
-                    thisFrame.setExtendedFrameFormat(true);
-                }
-                else
-                {
-                    thisFrame.setExtendedFrameFormat(false);
-                }
-
+                // A CAN FD frame is written id##F followed by its data, where F holds the bit
+                // rate switch (1) and error state indicator (2) flags. The regex leaves the
+                // second '#' at the end of the id.
+                QString idText = IdValExpMatched.captured(1);
                 QString val = IdValExpMatched.captured(2);
+                const bool fd = idText.endsWith('#');
+                if (fd) idText.chop(1);
+
+                /* ID */
+                uint32_t id = idText.toUInt(&ret, 16);
+                if (!ret) continue;
+                // SocketCAN marks an error frame with bit 29 of the id
+                const bool errorFrame = (id & 0x20000000U) != 0;
+                if (errorFrame) id &= 0x1FFFFFFFU;
+                thisFrame.setFrameId(id);
+                thisFrame.setExtendedFrameFormat(idText.length() > 3 && !errorFrame);
+                thisFrame.setFlexibleDataRateFormat(fd);
+                thisFrame.setBitrateSwitch(false);
+                thisFrame.setErrorStateIndicator(false);
 
                 QByteArray bytes;
-                if (val.startsWith("R") && val.at(1).isDigit()) {
-                    thisFrame.payload().resize( val.at(1).toLatin1() - '0' );
+                if (fd)
+                {
+                    const int flags = val.left(1).toInt(&ret, 16);
+                    if (!ret) continue;
+                    thisFrame.setBitrateSwitch(flags & 1);
+                    thisFrame.setErrorStateIndicator(flags & 2);
+                    val = val.mid(1);
+                }
+                if (!fd && val.startsWith("R")) {
                     thisFrame.setFrameType(QCanBusFrame::RemoteRequestFrame);
                 } else {
-                    thisFrame.setFrameType(QCanBusFrame::DataFrame);
+                    thisFrame.setFrameType(errorFrame ? QCanBusFrame::ErrorFrame : QCanBusFrame::DataFrame);
                     /* val byte per byte */
                     QRegularExpressionMatch valExpMatch;
                     QRegularExpressionMatchIterator i = valExp.globalMatch(val);
@@ -3958,7 +3972,7 @@ bool FrameFileIO::loadCanDumpFile(QString filename, QVector<CANFrame>* frames)
             }
 
             /*NB: should we make sure len <= 8? */
-            thisFrame.isReceived = true;
+            thisFrame.isReceived = !(tokens.size() > 3 && tokens[3] == "T");
        }
        frames->append(thisFrame);
     }
