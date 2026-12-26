@@ -12,7 +12,8 @@
 //   Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8      (version 2)
 //   Time Stamp,ID,Extended,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8          (version 1, no Dir column)
 //
-// Time stamps are whole microseconds, ids are hex, Extended is true or false, Dir is Rx or Tx.
+// Time stamps are whole microseconds and may be negative, ids are hex, Extended is
+// true or false, Dir is Rx or Tx.
 // The Bus value is kept exactly as written: bus 0 stays bus 0. A line with fewer data bytes than
 // LEN, a length above 8, a bad number or a missing field is reported with its 1-based line number
 // and is not turned into a frame. A file whose first line is not a GVRET header is reported once

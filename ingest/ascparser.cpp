@@ -1,6 +1,9 @@
 #include "ascparser.h"
 
+#include "textscan.h"
+
 #include <QFile>
+#include <cstring>
 
 namespace AscParser
 {
@@ -13,6 +16,32 @@ static bool isHex(const QByteArray &text)
         const bool ok = (c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f');
         if (!ok) return false;
     }
+    return true;
+}
+
+static bool isDecimal(const QByteArray &text)
+{
+    if (text.isEmpty()) return false;
+    for (char c : text)
+        if (c < '0' || c > '9') return false;
+    return true;
+}
+
+// The parser works on views into the file's own bytes, so reading a line does not copy it.
+// Two million lines have to load in a few seconds (issue #2).
+using TextScan::Tokens;
+using TextScan::readUnsigned;
+using TextScan::toInt;
+using TextScan::tokenize;
+using TextScan::trimmedView;
+
+// Reads one data byte written in the base of the file.
+static bool readByte(const QByteArray &text, int base, char *byte)
+{
+    if (base == 10 ? !isDecimal(text) : (!isHex(text) || text.size() > 2)) return false;
+    quint64 value = 0;
+    if (!readUnsigned(text, base, &value) || value > 255) return false;
+    *byte = char(value);
     return true;
 }
 
@@ -30,6 +59,10 @@ static bool isHeaderOrEvent(const QByteArray &line)
                                      "Begin ", "End ", "begin ", "end "};
     for (const char *prefix : prefixes)
         if (line.startsWith(prefix)) return true;
+    // every event name below starts with S or T; most frame lines hold neither letter
+    if (!std::memchr(line.constData(), 'S', size_t(line.size()))
+        && !std::memchr(line.constData(), 'T', size_t(line.size())))
+        return false;
     static const char *events[] = {"Start of measurement", "Statistic:", "TriggerBlock"};
     for (const char *event : events)
         if (line.contains(event)) return true;
@@ -37,7 +70,7 @@ static bool isHeaderOrEvent(const QByteArray &line)
 }
 
 // Timed events that carry no frame: chip status, system variables and overload frames
-static bool isTimedEvent(const QList<QByteArray> &tokens)
+static bool isTimedEvent(const Tokens &tokens)
 {
     if (tokens.size() < 3) return false;
     if (tokens[1] == "SV:") return true;
@@ -45,12 +78,13 @@ static bool isTimedEvent(const QList<QByteArray> &tokens)
     return tokens[1] == "CAN" && tokens.size() > 3 && tokens[3].startsWith("Status:");
 }
 
-LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
+LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error, int base)
 {
-    const QByteArray trimmed = rawLine.trimmed();
+    const QByteArray trimmed = trimmedView(rawLine);
     if (trimmed.isEmpty() || isHeaderOrEvent(trimmed)) return Skipped;
 
-    const QList<QByteArray> tokens = trimmed.simplified().split(' ');
+    Tokens tokens;
+    tokenize(trimmed, &tokens);
     double seconds = 0;
     if (tokens.size() < 2 || !isNumber(tokens[0], &seconds) || seconds < 0)
     {
@@ -63,7 +97,7 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     if (tokens.size() >= 3 && tokens[2].startsWith("ErrorFrame"))
     {
         bool channelOk = false;
-        const int errorChannel = tokens[1].toInt(&channelOk);
+        const int errorChannel = toInt(tokens[1], &channelOk);
         if (!channelOk || errorChannel < 0)
         {
             *error = "bad channel";
@@ -91,7 +125,7 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     }
 
     bool ok = false;
-    const int channel = tokens[fd ? 2 : 1].toInt(&ok);
+    const int channel = toInt(tokens[fd ? 2 : 1], &ok);
     if (!ok || channel < 0)
     {
         *error = "bad channel";
@@ -106,14 +140,14 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         return Bad;
     }
     const bool marked = idText.endsWith('x') || idText.endsWith('X');
-    if (marked) idText.chop(1);
-    if (!isHex(idText) || idText.size() > 8)
+    if (marked) idText = QByteArray::fromRawData(idText.constData(), idText.size() - 1);
+    if (base == 10 ? !isDecimal(idText) : (!isHex(idText) || idText.size() > 8))
     {
-        *error = "bad hex ID";
+        *error = base == 10 ? "bad decimal ID" : "bad hex ID";
         return Bad;
     }
-    const quint32 id = idText.toUInt(nullptr, 16);
-    if (id > 0x1FFFFFFF)
+    quint64 id = 0;
+    if (!readUnsigned(idText, base, &id) || id > 0x1FFFFFFF)
     {
         *error = "ID too large";
         return Bad;
@@ -135,7 +169,7 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         }
         brs = tokens[5 + name] == "1";
         esi = tokens[6 + name] == "1";
-        length = tokens[8 + name].toInt(&ok);
+        length = toInt(tokens[8 + name], &ok);
         if (!ok || length < 0 || length > 64)
         {
             *error = "bad FD length";
@@ -159,7 +193,7 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
             *error = "missing fields";
             return Bad;
         }
-        length = tokens[5].toInt(&ok);
+        length = toInt(tokens[5], &ok);
         if (!ok || length < 0)
         {
             *error = "bad length";
@@ -174,15 +208,17 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
     }
 
     QByteArray payload;
+    const char *badData = base == 10 ? "non-decimal data" : "non-hex data";
+    char value = 0;
     if (!remote)
     {
         if (tokens.size() - firstData < length)
         {
             // check the bytes that are there before complaining about their number
             for (int i = firstData; i < tokens.size(); i++)
-                if (!isHex(tokens[i]) || tokens[i].size() > 2)
+                if (!readByte(tokens[i], base, &value))
                 {
-                    *error = "non-hex data";
+                    *error = badData;
                     return Bad;
                 }
             *error = "fewer data bytes than the length";
@@ -190,19 +226,18 @@ LineKind parseLine(const QByteArray &rawLine, CANFrame *frame, QString *error)
         }
         for (int i = 0; i < length; i++)
         {
-            const QByteArray &byte = tokens[firstData + i];
-            if (!isHex(byte) || byte.size() > 2)
+            if (!readByte(tokens[firstData + i], base, &value))
             {
-                *error = "non-hex data";
+                *error = badData;
                 return Bad;
             }
-            payload.append(char(byte.toInt(nullptr, 16)));
+            payload.append(value);
         }
     }
 
     CANFrame result;
     result.bus = channel;
-    result.setFrameId(id);
+    result.setFrameId(quint32(id));
     result.setExtendedFrameFormat(extended);
     result.setFrameType(remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
     result.setFlexibleDataRateFormat(fd);
@@ -221,6 +256,9 @@ Result parseData(const QByteArray &content)
     result.opened = true;
     result.frames.reserve(content.count('\n')); // one frame per line at most, avoids regrowing
     int lineNumber = 0;
+    int base = 16;
+    bool relative = false;
+    qint64 clock = 0; // time of the last timed line of a file with relative times, in microseconds
     int pos = 0;
     while (pos < content.size())
     {
@@ -230,11 +268,32 @@ Result parseData(const QByteArray &content)
         pos = end + 1;
         lineNumber++;
 
+        const QByteArray trimmed = trimmedView(line);
+        if (trimmed.startsWith("base "))
+        {
+            Tokens words;
+            tokenize(trimmed, &words);
+            base = words[1] == "dec" ? 10 : 16;
+            relative = trimmed.endsWith("relative");
+        }
+        else if (relative && !trimmed.isEmpty())
+        {
+            // every timed line moves the clock on, also the events and bad lines left out below
+            Tokens words;
+            tokenize(trimmed, &words);
+            double step = 0;
+            if (isNumber(words[0], &step) && step > 0)
+                clock += qRound64(step * 1000000.0);
+        }
+
         CANFrame frame;
         QString message;
-        switch (parseLine(line, &frame, &message))
+        switch (parseLine(line, &frame, &message, base))
         {
-        case Frame: result.frames.append(frame); break;
+        case Frame:
+            if (relative) frame.setTimeStamp(QCanBusFrame::TimeStamp(0, clock));
+            result.frames.append(frame);
+            break;
         case Skipped: break;
         case Bad: result.errors.append({lineNumber, message}); break;
         }
