@@ -100,7 +100,8 @@ private slots:
     void olderReadersAgreeOnEveryGeneratedLog_data()
     {
         QTest::addColumn<QString>("file");
-        const QStringList asc = {"classic/sample.asc", "canfd/canfd.asc", "faults/faults.asc",
+        const QStringList asc = {"classic/sample.asc", "canfd/canfd.asc", "errors/errors.asc",
+                                 "faults/faults.asc",
                                  "isotp/isotp_uds.asc",
                                  "j1939/j1939_transport.asc", "jitter/jitter.asc",
                                  "reverse/reverse.asc", "merge/recorder_b.asc"};

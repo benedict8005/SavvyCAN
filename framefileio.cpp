@@ -1848,6 +1848,25 @@ bool FrameFileIO::loadCanalyzerASC(QString filename, QVector<CANFrame>* frames)
 
             if (tokens[0].contains("Begin")) continue; //probably begin triggerblock but we're ignoring that.
 
+            // "<time> <channel> ErrorFrame ...": the bus saw an error, there is no id or data
+            if (tokens.length() >= 3 && tokens[2].startsWith("ErrorFrame"))
+            {
+                bool channelOk = false;
+                const int channel = tokens[1].toInt(&channelOk);
+                if (!channelOk || channel < 0)
+                {
+                    foundErrors = true;
+                    continue;
+                }
+                CANFrame errorFrame;
+                errorFrame.bus = channel;
+                errorFrame.setFrameType(QCanBusFrame::ErrorFrame);
+                errorFrame.setTimeStamp(QCanBusFrame::TimeStamp(0, relative ? clock : static_cast<uint64_t>(qRound64(tokens[0].toDouble() * 1000000.0))));
+                errorFrame.isReceived = true;
+                frames->append(errorFrame);
+                continue;
+            }
+
             //try to do some investigating to see if this line is a CAN frame or not. The file format has many other potential line types it seems...
             if (tokens.length() > 5)
             {
