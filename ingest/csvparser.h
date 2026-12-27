@@ -17,6 +17,10 @@
 // with an optional 0x) and a data column ("data", value as hex digits). Optional columns:
 // extended, remote, bus (or channel). The data length is the number of hex bytes, so no length
 // column is needed. An id above 0x7FF is extended even when there is no extended column.
+// A file with the exact header python-can writes
+//   timestamp,arbitration_id,extended,remote,error,dlc,data
+// has base64 data instead of hex; its dlc must match the data, and rows with error set become
+// error frames. It has no bus column, so every frame is on bus 0.
 // Blank lines are skipped. Every other row that is not a frame is reported with its 1-based line
 // number. A header that lacks a required column is reported once, on the header line, and no
 // frames are read from the file.

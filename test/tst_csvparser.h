@@ -5,6 +5,7 @@
 #include <QJsonDocument>
 #include <QJsonObject>
 #include <QJsonArray>
+#include "ingest/candumpparser.h"
 #include "ingest/csvparser.h"
 
 class TestCsvParser : public QObject
@@ -76,6 +77,58 @@ private slots:
         for (const auto &e : result.errors) got << QString("%1:%2").arg(e.line).arg(e.message);
         QCOMPARE(got, QStringList({"3:missing fields", "4:bad timestamp", "5:bad ID", "6:non-hex data",
                                    "7:odd number of hex digits", "8:bad bus", "10:missing fields"}));
+    }
+
+    void pythonCanLogMatchesTruthAndTheCandumpCopy()
+    {
+        // python-can writes the data bytes as base64, not hex
+        QFile file(data("classic/truth.json"));
+        QVERIFY(file.open(QIODevice::ReadOnly));
+        const int total = QJsonDocument::fromJson(file.readAll()).object().value("total_frames").toInt();
+        const CsvParser::Result csv = CsvParser::parseFile(data("classic/sample.csv"));
+        const CandumpParser::Result dump = CandumpParser::parseFile(data("classic/sample_candump.log"));
+        QCOMPARE(csv.errors.size(), 0);
+        QCOMPARE(csv.frames.size(), total);
+        QCOMPARE(dump.frames.size(), total);
+        for (int i = 0; i < total; i++)
+        {
+            const CANFrame &a = csv.frames[i];
+            const CANFrame &b = dump.frames[i];
+            QCOMPARE(a.timeStamp().microSeconds(), b.timeStamp().microSeconds());
+            QCOMPARE(a.frameId(), b.frameId());
+            QCOMPARE(a.hasExtendedFrameFormat(), b.hasExtendedFrameFormat());
+            QCOMPARE(a.frameType(), b.frameType());
+            QCOMPARE(a.payload(), b.payload());
+        }
+    }
+
+    void pythonCanRowsKeepTheirFlagsAndReportBadData()
+    {
+        const CsvParser::Result result = CsvParser::parseData(
+            "timestamp,arbitration_id,extended,remote,error,dlc,data\n"
+            "0.5,0x12,1,0,0,2,1234\n"       // 2: also valid hex, but base64 for d7 6d f8
+            "0.5,0x12,1,0,0,3,1234\n"       // 3: the same text with the right length
+            "0.6,0x100,0,1,0,8,\n"          // 4: remote frames have a length and no data
+            "0.7,0x0,0,0,1,0,\n"            // 5: error frame
+            "0.8,0x100,0,0,0,0,\n"          // 6: no data bytes
+            "0.9,0x100,0,0,0,1,A*==\n"      // 7
+            "1.0,0x100,0,0,0,x,AA==\n"      // 8
+            "1.1,0x101,0,0,0,12,AAECAwQFBgcICQoL\n" // 9: CAN FD, bytes 00 to 0b
+            "1.2,0x100,0,0,0,1,AAA\n"       // 10: cut short
+            "1.3,0x100,0,0,0,1,A===\n");    // 11: too much padding
+        QStringList got;
+        for (const auto &e : result.errors) got << QString("%1:%2").arg(e.line).arg(e.message);
+        QCOMPARE(got, QStringList({"2:data does not match the length", "7:bad base64 data",
+                                   "8:bad length", "10:bad base64 data", "11:bad base64 data"}));
+        QCOMPARE(result.frames.size(), 5);
+        QCOMPARE(result.frames[0].payload(), QByteArray::fromHex("d76df8"));
+        QVERIFY(result.frames[0].hasExtendedFrameFormat()); // from the column, the id is small
+        QCOMPARE(result.frames[1].frameType(), QCanBusFrame::RemoteRequestFrame);
+        QCOMPARE(result.frames[2].frameType(), QCanBusFrame::ErrorFrame);
+        QCOMPARE(result.frames[3].frameType(), QCanBusFrame::DataFrame);
+        QCOMPARE(result.frames[3].payload().size(), 0);
+        QVERIFY(result.frames[4].hasFlexibleDataRateFormat());
+        QCOMPARE(result.frames[4].payload(), QByteArray::fromHex("000102030405060708090a0b"));
     }
 
     void headerWithoutDataColumnIsReportedOnce()

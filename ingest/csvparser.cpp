@@ -10,6 +10,8 @@ namespace
 struct Columns
 {
     int time = -1, id = -1, data = -1, extended = -1, remote = -1, bus = -1;
+    int error = -1, length = -1; // only read from python-can logs
+    bool base64 = false;         // data is base64 instead of hex
     int needed = 0; // highest column index we read
     bool complete() const { return time >= 0 && id >= 0 && data >= 0; }
 };
@@ -29,6 +31,51 @@ Columns readHeader(const QList<QByteArray> &names)
     }
     c.needed = qMax(qMax(c.time, c.id), qMax(c.data, qMax(c.extended, qMax(c.remote, c.bus))));
     return c;
+}
+
+// The header python-can's CSVWriter writes. Its data column is base64. Four base64 letters can
+// also be valid hex, so the header decides this for the whole file, not the rows.
+Columns pythonCanColumns()
+{
+    Columns c;
+    c.time = 0;
+    c.id = 1;
+    c.extended = 2;
+    c.remote = 3;
+    c.error = 4;
+    c.length = 5;
+    c.data = 6;
+    c.needed = 6;
+    c.base64 = true;
+    return c;
+}
+
+// Fills *payload from the data column. Returns the reason when it cannot be read.
+QString readHex(const QByteArray &text, QByteArray *payload)
+{
+    if (text.size() % 2 != 0) return QStringLiteral("odd number of hex digits");
+    for (char c : text)
+        if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f')))
+            return QStringLiteral("non-hex data");
+    *payload = QByteArray::fromHex(text);
+    return QString();
+}
+
+QString readBase64(const QByteArray &text, QByteArray *payload)
+{
+    // QByteArray::fromBase64 skips bad characters, and its strict form needs Qt 5.15
+    int letters = text.size();
+    while (letters > 0 && text.size() - letters < 2 && text[letters - 1] == '=') letters--;
+    bool ok = text.size() % 4 == 0;
+    for (int i = 0; i < letters; i++)
+    {
+        const char c = text[i];
+        if (!((c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z') || (c >= '0' && c <= '9') ||
+              c == '+' || c == '/')) ok = false;
+    }
+    if (!ok) return QStringLiteral("bad base64 data");
+    *payload = QByteArray::fromBase64(text);
+    return QString();
 }
 
 bool isFlagOn(const QByteArray &text)
@@ -61,7 +108,8 @@ Result parseData(const QByteArray &content)
         if (!haveHeader)
         {
             haveHeader = true;
-            columns = readHeader(fields);
+            columns = line == "timestamp,arbitration_id,extended,remote,error,dlc,data"
+                          ? pythonCanColumns() : readHeader(fields);
             if (!columns.complete())
             {
                 result.errors.append({lineNumber, "missing required columns"});
@@ -94,20 +142,14 @@ Result parseData(const QByteArray &content)
         }
 
         const QByteArray dataText = fields[columns.data].trimmed();
-        if (dataText.size() % 2 != 0)
+        QByteArray payload;
+        const QString dataProblem = columns.base64 ? readBase64(dataText, &payload)
+                                                   : readHex(dataText, &payload);
+        if (!dataProblem.isEmpty())
         {
-            result.errors.append({lineNumber, "odd number of hex digits"});
+            result.errors.append({lineNumber, dataProblem});
             continue;
         }
-        bool hexOnly = true;
-        for (char c : dataText)
-            if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'F') || (c >= 'a' && c <= 'f'))) hexOnly = false;
-        if (!hexOnly)
-        {
-            result.errors.append({lineNumber, "non-hex data"});
-            continue;
-        }
-        const QByteArray payload = QByteArray::fromHex(dataText);
         if (payload.size() > 64)
         {
             result.errors.append({lineNumber, "too many data bytes"});
@@ -126,13 +168,30 @@ Result parseData(const QByteArray &content)
         }
 
         const bool remote = columns.remote >= 0 && isFlagOn(fields[columns.remote]);
+        const bool errorFrame = columns.error >= 0 && isFlagOn(fields[columns.error]);
+        if (columns.length >= 0)
+        {
+            const int length = fields[columns.length].trimmed().toInt(&ok);
+            if (!ok || length < 0)
+            {
+                result.errors.append({lineNumber, "bad length"});
+                continue;
+            }
+            // a remote frame asks for this many bytes and carries none
+            if (!remote && length != payload.size())
+            {
+                result.errors.append({lineNumber, "data does not match the length"});
+                continue;
+            }
+        }
         const bool extended = (columns.extended >= 0 && isFlagOn(fields[columns.extended])) || id > 0x7FF;
 
         CANFrame frame;
         frame.bus = bus;
         frame.setFrameId(quint32(id));
         frame.setExtendedFrameFormat(extended);
-        frame.setFrameType(remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
+        frame.setFrameType(errorFrame ? QCanBusFrame::ErrorFrame
+                           : remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
         frame.setFlexibleDataRateFormat(payload.size() > 8);
         frame.setPayload(remote ? QByteArray() : payload);
         frame.setTimeStamp(QCanBusFrame::TimeStamp(0, qRound64(seconds * 1000000.0)));

@@ -1,4 +1,5 @@
 #include "trcparser.h"
+#include "textscan.h"
 
 #include <QFile>
 
@@ -41,7 +42,7 @@ Result parseData(const QByteArray &content)
     {
         int end = content.indexOf('\n', pos);
         if (end < 0) end = content.size();
-        const QByteArray line = QByteArray::fromRawData(content.constData() + pos, end - pos).trimmed();
+        const QByteArray line = TextScan::trimmedView(QByteArray::fromRawData(content.constData() + pos, end - pos));
         pos = end + 1;
         lineNumber++;
         if (line.isEmpty()) continue;
@@ -83,7 +84,8 @@ Result parseData(const QByteArray &content)
             }
         }
 
-        const QList<QByteArray> tokens = line.simplified().split(' ');
+        TextScan::Tokens tokens;
+        TextScan::tokenize(line, &tokens);
         auto column = [&](char name) -> QByteArray {
             const int i = columnIndex[uchar(name)];
             return (i >= 0 && i < tokens.size()) ? tokens[i] : QByteArray();
@@ -114,7 +116,7 @@ Result parseData(const QByteArray &content)
             result.errors.append({lineNumber, "bad time"});
             continue;
         }
-        const int bus = column('B').toInt(&ok);
+        const int bus = TextScan::toInt(column('B'), &ok);
         if (!ok || bus < 0)
         {
             result.errors.append({lineNumber, "bad bus"});
@@ -126,7 +128,8 @@ Result parseData(const QByteArray &content)
             result.errors.append({lineNumber, "bad hex ID"});
             continue;
         }
-        const quint32 id = idText.toUInt(nullptr, 16);
+        quint64 id = 0;
+        TextScan::readUnsigned(idText, 16, &id); // checked as hex above
         if (id > 0x1FFFFFFF)
         {
             result.errors.append({lineNumber, "ID too large"});
@@ -138,7 +141,7 @@ Result parseData(const QByteArray &content)
             result.errors.append({lineNumber, "bad direction"});
             continue;
         }
-        const int dlc = column('L').toInt(&ok);
+        const int dlc = TextScan::toInt(column('L'), &ok);
         if (!ok || dlc < 0 || dlc > (fd ? 15 : 8))
         {
             result.errors.append({lineNumber, "bad length"});
@@ -164,7 +167,9 @@ Result parseData(const QByteArray &content)
             {
                 const QByteArray &byte = tokens[first + i];
                 if (!isHex(byte) || byte.size() > 2) { bytesOk = false; break; }
-                payload.append(char(byte.toInt(nullptr, 16)));
+                quint64 value = 0;
+                TextScan::readUnsigned(byte, 16, &value);
+                payload.append(char(value));
             }
             if (!bytesOk)
             {
@@ -175,7 +180,7 @@ Result parseData(const QByteArray &content)
 
         CANFrame frame;
         frame.bus = bus;
-        frame.setFrameId(id);
+        frame.setFrameId(quint32(id));
         frame.setExtendedFrameFormat(idText.size() > 4);
         frame.setFrameType(remote ? QCanBusFrame::RemoteRequestFrame : QCanBusFrame::DataFrame);
         frame.setFlexibleDataRateFormat(fd);

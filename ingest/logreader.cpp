@@ -34,6 +34,22 @@ namespace LogReader
         return text;
     }
 
+    QString Result::orderSummary(int maxShown) const
+    {
+        const int count = outOfOrderLines.size();
+        if (count == 0) return QString();
+        QStringList lines;
+        const int shown = qMin(count, qMax(maxShown, 1));
+        for (int i = 0; i < shown; i++) lines << QString::number(outOfOrderLines[i]);
+        QString list = lines.join(", ");
+        if (count > shown) list += QStringLiteral(" and %1 more").arg(count - shown);
+        if (count == 1)
+            return QStringLiteral("Not in time order: 1 frame is earlier than the frame before it (line %1)")
+                .arg(list);
+        return QStringLiteral("Not in time order: %1 frames are earlier than the frame before them (lines %2)")
+            .arg(count).arg(list);
+    }
+
     template <class R>
     static void take(Result &out, R &parsed)
     {
@@ -58,7 +74,13 @@ namespace LogReader
         {
         case LogFormat::Asc:        { auto r = AscParser::parseFile(path);     take(out, r); break; }
         case LogFormat::Trc:        { auto r = TrcParser::parseFile(path);     take(out, r); break; }
-        case LogFormat::Candump:    { auto r = CandumpParser::parseFile(path); take(out, r); break; }
+        case LogFormat::Candump:
+        {
+            auto r = CandumpParser::parseFile(path);
+            take(out, r);
+            out.outOfOrderLines = r.outOfOrderLines;
+            break;
+        }
         case LogFormat::GenericCsv: { auto r = CsvParser::parseFile(path);     take(out, r); break; }
         case LogFormat::GvretCsv:   { auto r = GvretParser::parseFile(path);   take(out, r); break; }
         case LogFormat::Blf:

@@ -84,6 +84,31 @@ private slots:
         QCOMPARE(frames.at(2).timeStamp().microSeconds(), qint64(2988));
     }
 
+    void lineCutAfterItsBusIsNotRead_data()
+    {
+        QTest::addColumn<QByteArray>("goodLine");
+        QTest::addColumn<int>("count");
+        QTest::newRow("only line") << QByteArray() << 0;
+        QTest::newRow("after a good line")
+            << QByteArray("1000,0000013B,false,Rx,0,1,AA,\n") << 1;
+    }
+    void lineCutAfterItsBusIsNotRead()
+    {
+        // a recording stopped while a line was being written: five fields, no length
+        QFETCH(QByteArray, goodLine);
+        QFETCH(int, count);
+        QTemporaryDir directory;
+        QVERIFY(directory.isValid());
+        QString path = writeCSV(directory,
+            "Time Stamp,ID,Extended,Dir,Bus,LEN,D1,D2,D3,D4,D5,D6,D7,D8\n"
+            + goodLine + "2000,0000013C,false,Rx,0");
+        QVERIFY(!path.isEmpty());
+        QCOMPARE(FrameFileIO::isNativeCSVFile(path), count > 0);
+        QVector<CANFrame> frames;
+        QVERIFY(!FrameFileIO::loadNativeCSVFile(path, &frames));
+        QCOMPARE(frames.size(), count);
+    }
+
     void missingTimestampsKeepLegacySpacing()
     {
         QTemporaryDir directory;

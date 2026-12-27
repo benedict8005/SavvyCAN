@@ -150,6 +150,7 @@ Result parseData(const QByteArray &content)
     result.frames.reserve(content.count('\n')); // one frame per line at most, avoids regrowing
     int lineNumber = 0;
     int pos = 0;
+    qint64 previousTime = 0;
     while (pos < content.size())
     {
         int end = content.indexOf('\n', pos);
@@ -162,7 +163,13 @@ Result parseData(const QByteArray &content)
         CANFrame frame;
         QString message;
         if (parseLine(line, &frame, &message))
+        {
+            const qint64 time = frame.timeStamp().microSeconds();
+            if (!result.frames.isEmpty() && time < previousTime)
+                result.outOfOrderLines.append(lineNumber);
+            previousTime = time;
             result.frames.append(frame);
+        }
         else
             result.errors.append({lineNumber, message});
     }

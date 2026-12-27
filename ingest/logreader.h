@@ -26,6 +26,9 @@ namespace LogReader
         LogFormat::Format format = LogFormat::Unknown;
         QVector<CANFrame> frames;
         QList<Problem> problems;
+        // Lines whose frame is earlier than the frame before it. The frames are kept as they
+        // are; this only tells the user the log is not in time order. Filled for candump logs.
+        QList<int> outOfOrderLines;
         bool opened = false;   // false when the file could not be opened
         bool recognised = false; // false when no supported format was found
 
@@ -36,6 +39,11 @@ namespace LogReader
         // "3 problems: line 15: non-hex data; line 46: no structure; line 77: missing fields".
         // At most maxShown problems are listed, then "and N more". Empty when there are none.
         QString problemSummary(int maxShown = 5) const;
+
+        // Text for the user when the log is not in time order, e.g. "Not in time order:
+        // 2 frames are earlier than the frame before them (lines 21, 31)". At most maxShown
+        // lines are listed, then "and N more". Empty when the log is in order.
+        QString orderSummary(int maxShown = 5) const;
     };
 
     Result readFile(const QString &path);

@@ -6,6 +6,7 @@
 #include <QJsonObject>
 #include <QJsonArray>
 #include "ingest/ascparser.h"
+#include "ascrewrite.h"
 
 class TestAscParser : public QObject
 {
@@ -207,6 +208,107 @@ private slots:
         QCOMPARE(result.frames.size(), 1);
         QVERIFY(!result.frames[0].isReceived);
         QCOMPARE(result.frames[0].payload().toHex(), QByteArray("aabb"));
+    }
+
+    void decimalFileReadsLikeTheHexOne_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("classic") << "classic/sample.asc";
+        QTest::newRow("can fd") << "canfd/canfd.asc";
+        QTest::newRow("extended ids") << "j1939/j1939_transport.asc";
+    }
+    void decimalFileReadsLikeTheHexOne()
+    {
+        QFETCH(QString, file);
+        QFile log(data(file));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QByteArray text = log.readAll();
+        const QByteArray decimal = TestAscRewrite::inDecimal(text);
+        QVERIFY(decimal.contains("base dec"));
+
+        const AscParser::Result hex = AscParser::parseData(text);
+        const AscParser::Result dec = AscParser::parseData(decimal);
+        QVERIFY2(dec.errors.isEmpty(),
+                 dec.errors.isEmpty() ? "" : qPrintable(dec.errors[0].message));
+        QVERIFY(!hex.frames.isEmpty());
+        QCOMPARE(dec.frames.size(), hex.frames.size());
+        for (int i = 0; i < hex.frames.size(); i++)
+        {
+            QCOMPARE(dec.frames[i].frameId(), hex.frames[i].frameId());
+            QCOMPARE(dec.frames[i].hasExtendedFrameFormat(), hex.frames[i].hasExtendedFrameFormat());
+            QCOMPARE(dec.frames[i].hasFlexibleDataRateFormat(), hex.frames[i].hasFlexibleDataRateFormat());
+            QCOMPARE(dec.frames[i].payload().toHex(), hex.frames[i].payload().toHex());
+            QCOMPARE(dec.frames[i].timeStamp().microSeconds(), hex.frames[i].timeStamp().microSeconds());
+        }
+    }
+
+    void relativeTimesAddUpToTheAbsoluteOnes_data()
+    {
+        QTest::addColumn<QString>("file");
+        QTest::newRow("classic") << "classic/sample.asc";
+        QTest::newRow("can fd") << "canfd/canfd.asc";
+        QTest::newRow("error frames") << "errors/errors.asc";
+    }
+    void relativeTimesAddUpToTheAbsoluteOnes()
+    {
+        QFETCH(QString, file);
+        QFile log(data(file));
+        QVERIFY(log.open(QIODevice::ReadOnly));
+        const QByteArray text = log.readAll();
+
+        QVERIFY(text.contains("timestamps absolute"));
+        const QByteArray relative = TestAscRewrite::withRelativeTimes(text);
+        QVERIFY(relative.contains("timestamps relative"));
+
+        const AscParser::Result expected = AscParser::parseData(text);
+        const AscParser::Result result = AscParser::parseData(relative);
+        QVERIFY(result.errors.isEmpty());
+        QVERIFY(!expected.frames.isEmpty());
+        QCOMPARE(result.frames.size(), expected.frames.size());
+        for (int i = 0; i < expected.frames.size(); i++)
+        {
+            QCOMPARE(result.frames[i].timeStamp().microSeconds(),
+                     expected.frames[i].timeStamp().microSeconds());
+            QCOMPARE(result.frames[i].frameId(), expected.frames[i].frameId());
+        }
+    }
+
+    void relativeTimesCountEventsAndBadLines()
+    {
+        const AscParser::Result result = AscParser::parseData(
+            "base hex  timestamps relative\n"
+            " 0.100000 1 100 Rx d 1 AA\n"
+            " 0.200000 CAN 1 Status:chip status error active\n"
+            " 0.300000 1 100 Rx d 1 ZZ\n"
+            " 0.400000 1 100 Rx d 1 BB\n");
+        QCOMPARE(result.errors.size(), 1);
+        QCOMPARE(result.errors[0].line, 4);
+        QCOMPARE(result.frames.size(), 2);
+        QCOMPARE(result.frames[0].timeStamp().microSeconds(), qint64(100000));
+        // 0.1 + 0.2 + 0.3 + 0.4 s
+        QCOMPARE(result.frames[1].timeStamp().microSeconds(), qint64(1000000));
+    }
+
+    void badDecimalLinesAreNumbered()
+    {
+        const AscParser::Result result = AscParser::parseData(
+            "base dec  timestamps absolute\n"
+            " 0.001000 1 256 Rx d 2 170 255\n"
+            " 0.002000 1 1A0 Rx d 1 1\n"
+            " 0.003000 1 256 Rx d 1 256\n"
+            " 0.004000 1 256 Rx d 1 AA\n"
+            " 0.005000 1 536870912x Rx d 1 1\n"
+            " 0.006000 1 99999999999x Rx d 1 1\n"
+            " 0.007000 1 256 Rx d 2 1\n");
+        QCOMPARE(result.frames.size(), 1);
+        QCOMPARE(result.frames[0].frameId(), quint32(0x100));
+        QCOMPARE(result.frames[0].payload().toHex(), QByteArray("aaff"));
+        QStringList found;
+        for (const AscParser::LineError &e : result.errors)
+            found << QString("%1 %2").arg(e.line).arg(e.message);
+        QCOMPARE(found, QStringList({"3 bad decimal ID", "4 non-decimal data", "5 non-decimal data",
+                                     "6 ID too large", "7 ID too large",
+                                     "8 fewer data bytes than the length"}));
     }
 
     void missingFileIsNotOpened()

@@ -27,6 +27,14 @@ public:
     //The QVector is used as either the target for loading or the source for saving.
     //These routines call the below loading/saving functions so no need to use them directly if you don't want.
     static bool loadFrameFile(QString &, QVector<CANFrame>*);
+    //The file types offered in the open dialog. Entry 0 is "Autodetect File Type".
+    static QStringList loadFileFilters();
+    //Shows the open dialog and remembers its directory. Returns false when cancelled, otherwise
+    //sets path and the index into loadFileFilters() of the file type the user picked.
+    static bool pickLoadFile(QString &path, int &filterIndex);
+    //Loads path with the loader for loadFileFilters()[filterIndex]; 0 is autoDetectLoadFile().
+    //Returns false for an index that names no file type.
+    static bool loadWithFilter(int filterIndex, const QString &path, QVector<CANFrame>*);
 
     //Looks at the content of a file (never its extension) and returns "Found format: Vector ASC" and the like,
     //or an empty string when the content is not one of the formats LogFormat knows.
@@ -37,6 +45,10 @@ public:
     //("4 problems: line 11: bad hex ID; ..."). Empty when there were none or the file was
     //read by one of the older loaders, which do not report lines.
     static QString lastLoadProblems();
+    //"Not in time order: 2 frames are earlier than the frame before them (lines 21, 31)" when the
+    //most recent autoDetectLoadFile() found frames whose time goes back. The frames are kept.
+    //Empty when the file is in order or its format does not check this.
+    static QString lastLoadOrderNotice();
     //Shows lastLoadProblems() in a warning box. Does nothing when it is empty.
     static void showLoadProblems(QWidget *parent);
     static bool saveFrameFile(QString &, const QVector<CANFrame>*);
