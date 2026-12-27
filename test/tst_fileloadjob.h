@@ -120,6 +120,11 @@ private slots:
         QTest::newRow("classic") << "classic/sample_candump.log" << 3200;
         QTest::newRow("j1939") << "j1939/j1939_transport_candump.log" << 1023;
         QTest::newRow("reverse") << "reverse/reverse_candump.log" << 1500;
+        QTest::newRow("errors") << "errors/errors_candump.log" << 800 + 14;
+        QTest::newRow("isotp") << "isotp/isotp_uds_candump.log" << 104;
+        QTest::newRow("jitter") << "jitter/jitter_candump.log" << 1000;
+        QTest::newRow("merge a") << "merge/recorder_a.trc" << 501;
+        QTest::newRow("merge b") << "merge/recorder_b.asc" << 251;
     }
     void gvretLogsLoadOnTheWorkerAsTheOlderLoaderReadsThem()
     {
@@ -128,10 +133,11 @@ private slots:
         QTemporaryDir dir;
         QVERIFY(dir.isValid());
         QString path = data(source);
+        QVector<CANFrame> original;
         if (!source.endsWith(".csv"))
         {
-            QVector<CANFrame> original;
             QVERIFY(FrameFileIO::autoDetectLoadFile(path, &original));
+            QCOMPARE(original.size(), count);
             path = dir.filePath("saved.csv");
             QVERIFY(FrameFileIO::saveNativeCSVFile(path, &original));
         }
@@ -156,6 +162,27 @@ private slots:
             QCOMPARE(a.isReceived, b.isReceived);
             QCOMPARE(a.timeStamp().microSeconds(), b.timeStamp().microSeconds());
             QCOMPARE(a.payload(), b.payload());
+            QCOMPARE(a.frameType(), b.frameType());
+        }
+        // Saving as GVRET and loading it again keeps each frame's bus, id, direction, time and
+        // data. The format has no column for the frame type, so only data frames are sure to
+        // keep it: the 14 error frames of the errors log come back as data frames with their
+        // error class as the id.
+        for (int i = 0; i < original.size(); i++)
+        {
+            const CANFrame &a = job.frames()[i];
+            const CANFrame &o = original[i];
+            const QString what = QString("frame %1: ").arg(i);
+            QVERIFY2(a.bus == o.bus, qPrintable(what + QString("bus %1, was %2").arg(a.bus).arg(o.bus)));
+            QVERIFY2(a.frameId() == o.frameId(), qPrintable(what + QString("id %1, was %2")
+                                                             .arg(a.frameId(), 0, 16).arg(o.frameId(), 0, 16)));
+            if (o.frameType() == QCanBusFrame::DataFrame)
+                QVERIFY2(a.frameType() == o.frameType(), qPrintable(what + "frame type"));
+            QVERIFY2(a.hasExtendedFrameFormat() == o.hasExtendedFrameFormat(), qPrintable(what + "extended"));
+            QVERIFY2(a.isReceived == o.isReceived, qPrintable(what + "direction"));
+            QVERIFY2(a.timeStamp().microSeconds() == o.timeStamp().microSeconds(), qPrintable(what + "time"));
+            QVERIFY2(a.payload() == o.payload(), qPrintable(what + "data " + a.payload().toHex()
+                                                             + ", was " + o.payload().toHex()));
         }
     }
 
