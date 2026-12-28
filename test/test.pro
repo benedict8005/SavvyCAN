@@ -22,7 +22,8 @@ SOURCES += \
     ../ingest/csvparser.cpp \
     ../ingest/gvretparser.cpp \
     ../ingest/logreader.cpp \
-    ../ingest/asynclogloader.cpp
+    ../ingest/asynclogloader.cpp \
+    ../search/framesearch.cpp
 
 
 #HEADERS += \
@@ -50,6 +51,7 @@ HEADERS += \
     tst_largelog.h \
     tst_syntheticsweep.h \
     tst_asynclogloader.h \
+    tst_framesearch.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
@@ -58,6 +60,7 @@ HEADERS += \
     ../ingest/gvretparser.h \
     ../ingest/logreader.h \
     ../ingest/asynclogloader.h \
+    ../search/framesearch.h \
     ../blfhandler.h \
     ../framefileio.h \
     ../pcaplite.h \

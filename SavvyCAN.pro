@@ -78,6 +78,7 @@ SOURCES += main.cpp\
     ingest/gvretparser.cpp \
     ingest/logreader.cpp \
     ingest/asynclogloader.cpp \
+    search/framesearch.cpp \
     mainsettingsdialog.cpp \
     scriptingwindow.cpp \
     scriptcontainer.cpp \
@@ -180,6 +181,7 @@ HEADERS  += mainwindow.h \
     ingest/gvretparser.h \
     ingest/logreader.h \
     ingest/asynclogloader.h \
+    search/framesearch.h \
     config.h \
     mainsettingsdialog.h \
     scriptingwindow.h \
