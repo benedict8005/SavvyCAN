@@ -19,11 +19,12 @@
 #include "tst_loaderformat.h"
 #include "tst_asynclogloader.h"
 #include "tst_framesearch.h"
+#include "tst_signalsearch.h"
 
 
 int main(int argc, char** argv)
 {
-   QCoreApplication app(argc, argv);
+   QApplication app(argc, argv);
 
    int status = 0;
    auto ASSERT_TEST = [&status, argc, argv](QObject* obj) {
@@ -50,6 +51,7 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestLoaderFormat());
    ASSERT_TEST(new TestAsyncLogLoader());
    ASSERT_TEST(new TestFrameSearch());
+   ASSERT_TEST(new TestSignalSearch());
 
    return status;
 }
