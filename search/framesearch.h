@@ -92,6 +92,19 @@ namespace FrameSearch
     // at index from, or -1 when there is none. Pass from = -1 to search forward from the
     // first frame, or frames.size() to search backward from the last one.
     int findNext(const QVector<CANFrame> &frames, const Query &query, int from, bool forward = true);
+
+    // Reads a time typed by the user into microseconds, rounded to the nearest one.
+    // Accepts seconds ("5", "5.25", "5.25 s"), milliseconds ("250 ms"), microseconds
+    // ("1500 us") and minutes or hours with seconds ("1:05.5", "1:02:03"). Negative
+    // times are refused. On failure returns false and, when error is given, says what
+    // is wrong with the text.
+    bool parseTime(const QString &text, qint64 *micros, QString *error = nullptr);
+
+    // Index of the first frame, in list order, whose time is at or after timeMicros, on
+    // the given bus (-1 for any bus), or -1 when there is none. In a log that is not in
+    // time order this is still the first such frame in list order, so a later frame
+    // can be earlier than the time asked for.
+    int indexAtTime(const QVector<CANFrame> &frames, qint64 timeMicros, int bus = -1);
 }
 
 #endif // FRAMESEARCH_H

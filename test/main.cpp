@@ -20,6 +20,7 @@
 #include "tst_asynclogloader.h"
 #include "tst_framesearch.h"
 #include "tst_signalsearch.h"
+#include "tst_jumptotime.h"
 
 
 int main(int argc, char** argv)
@@ -52,6 +53,7 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestAsyncLogLoader());
    ASSERT_TEST(new TestFrameSearch());
    ASSERT_TEST(new TestSignalSearch());
+   ASSERT_TEST(new TestJumpToTime());
 
    return status;
 }

@@ -185,4 +185,103 @@ int findNext(const QVector<CANFrame> &frames, const Query &query, int from, bool
     return -1;
 }
 
+namespace {
+
+// Reads a run of decimal digits as a whole number, refusing anything else or one too
+// large to work with.
+bool readWhole(const QString &digits, qint64 *value)
+{
+    if (digits.isEmpty() || digits.size() > 12) return false;
+    qint64 v = 0;
+    for (const QChar c : digits) {
+        if (c < '0' || c > '9') return false;
+        v = v * 10 + (c.unicode() - '0');
+    }
+    *value = v;
+    return true;
+}
+
+// Reads "12" or "12.345" into whole units of 10^-decimals, rounding the rest to nearest.
+bool readDecimal(const QString &text, int decimals, qint64 *value)
+{
+    const int dot = text.indexOf('.');
+    const QString whole = dot < 0 ? text : text.left(dot);
+    const QString fraction = dot < 0 ? QString() : text.mid(dot + 1);
+    if (dot >= 0 && fraction.isEmpty() && whole.isEmpty()) return false;
+    qint64 w = 0;
+    if (!whole.isEmpty() && !readWhole(whole, &w)) return false;
+    if (whole.isEmpty() && fraction.isEmpty()) return false;
+    for (const QChar c : fraction) {
+        if (c < '0' || c > '9') return false;
+    }
+    qint64 scale = 1;
+    for (int i = 0; i < decimals; i++) scale *= 10;
+    qint64 part = 0;
+    for (int i = 0; i < decimals; i++) {
+        part = part * 10 + (i < fraction.size() ? fraction.at(i).unicode() - '0' : 0);
+    }
+    if (fraction.size() > decimals && fraction.at(decimals) >= '5') part++;
+    *value = w * scale + part;
+    return true;
+}
+
+}
+
+bool parseTime(const QString &text, qint64 *micros, QString *error)
+{
+    auto fail = [error](const QString &why) {
+        if (error) *error = why;
+        return false;
+    };
+
+    QString body = text.trimmed();
+    if (body.isEmpty()) return fail(QStringLiteral("no time given"));
+    if (body.startsWith('-')) return fail(QStringLiteral("time cannot be negative"));
+
+    int decimals = 6; // seconds, read to the microsecond
+    const QString lower = body.toLower();
+    if (lower.endsWith("ms")) { decimals = 3; body.chop(2); }
+    else if (lower.endsWith("us") || lower.endsWith(QString::fromUtf8("\u00b5s"))) { decimals = 0; body.chop(2); }
+    else if (lower.endsWith('s')) body.chop(1);
+    body = body.trimmed();
+    if (body.isEmpty()) return fail(QStringLiteral("no number before the unit"));
+
+    const QStringList fields = body.split(':');
+    if (fields.size() > 3) return fail(QStringLiteral("too many \":\" in \"%1\"").arg(text.trimmed()));
+    if (fields.size() > 1 && decimals != 6)
+        return fail(QStringLiteral("minutes and seconds take no unit other than s"));
+
+    qint64 total = 0;
+    for (int i = 0; i < fields.size() - 1; i++) {
+        qint64 v = 0;
+        if (!readWhole(fields.at(i), &v))
+            return fail(QStringLiteral("\"%1\" is not a whole number").arg(fields.at(i)));
+        if (i > 0 && v >= 60) return fail(QStringLiteral("minutes must be below 60"));
+        total = total * 60 + v;
+    }
+
+    qint64 last = 0;
+    if (!readDecimal(fields.last(), decimals, &last))
+        return fail(QStringLiteral("\"%1\" is not a number")
+                        .arg(fields.size() == 1 ? text.trimmed() : fields.last()));
+    if (fields.size() > 1 && last >= 60000000)
+        return fail(QStringLiteral("seconds must be below 60"));
+
+    // Seconds are read to 6 decimals, milliseconds to 3 and microseconds to none, so
+    // last is in microseconds whatever the unit.
+    *micros = total * 60 * 1000000 + last;
+    return true;
+}
+
+int indexAtTime(const QVector<CANFrame> &frames, qint64 timeMicros, int bus)
+{
+    for (int i = 0; i < frames.size(); i++) {
+        const CANFrame &frame = frames.at(i);
+        if (bus >= 0 && frame.bus != bus) continue;
+        const qint64 t = qint64(frame.timeStamp().seconds()) * 1000000 + frame.timeStamp().microSeconds();
+        if (t >= timeMicros) return i;
+    }
+    return -1;
+}
+
 }

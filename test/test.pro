@@ -55,6 +55,7 @@ HEADERS += \
     tst_asynclogloader.h \
     tst_framesearch.h \
     tst_signalsearch.h \
+    tst_jumptotime.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
