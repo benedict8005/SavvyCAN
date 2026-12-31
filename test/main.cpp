@@ -21,6 +21,7 @@
 #include "tst_framesearch.h"
 #include "tst_signalsearch.h"
 #include "tst_jumptotime.h"
+#include "tst_bookmarks.h"
 
 
 int main(int argc, char** argv)
@@ -54,6 +55,7 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestFrameSearch());
    ASSERT_TEST(new TestSignalSearch());
    ASSERT_TEST(new TestJumpToTime());
+   ASSERT_TEST(new TestBookmarks());
 
    return status;
 }

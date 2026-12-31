@@ -24,6 +24,7 @@ SOURCES += \
     ../ingest/logreader.cpp \
     ../ingest/asynclogloader.cpp \
     ../search/framesearch.cpp \
+    ../search/bookmarks.cpp \
     ../dbc/dbc_classes.cpp \
     ../dbc/dbchandler.cpp
 
@@ -56,6 +57,7 @@ HEADERS += \
     tst_framesearch.h \
     tst_signalsearch.h \
     tst_jumptotime.h \
+    tst_bookmarks.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
@@ -65,6 +67,7 @@ HEADERS += \
     ../ingest/logreader.h \
     ../ingest/asynclogloader.h \
     ../search/framesearch.h \
+    ../search/bookmarks.h \
     ../dbc/dbc_classes.h \
     ../dbc/dbchandler.h \
     ../blfhandler.h \
