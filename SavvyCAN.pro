@@ -80,6 +80,7 @@ SOURCES += main.cpp\
     ingest/asynclogloader.cpp \
     search/framesearch.cpp \
     search/bookmarks.cpp \
+    search/searchjob.cpp \
     mainsettingsdialog.cpp \
     scriptingwindow.cpp \
     scriptcontainer.cpp \
@@ -184,6 +185,7 @@ HEADERS  += mainwindow.h \
     ingest/asynclogloader.h \
     search/framesearch.h \
     search/bookmarks.h \
+    search/searchjob.h \
     config.h \
     mainsettingsdialog.h \
     scriptingwindow.h \
