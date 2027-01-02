@@ -23,6 +23,7 @@
 #include "tst_jumptotime.h"
 #include "tst_bookmarks.h"
 #include "tst_searchjob.h"
+#include "tst_searchpanel.h"
 
 
 int main(int argc, char** argv)
@@ -58,6 +59,7 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestJumpToTime());
    ASSERT_TEST(new TestBookmarks());
    ASSERT_TEST(new TestSearchJob());
+   ASSERT_TEST(new TestSearchPanel());
 
    return status;
 }
