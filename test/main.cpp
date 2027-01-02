@@ -18,11 +18,17 @@
 #include "tst_syntheticsweep.h"
 #include "tst_loaderformat.h"
 #include "tst_asynclogloader.h"
+#include "tst_framesearch.h"
+#include "tst_signalsearch.h"
+#include "tst_jumptotime.h"
+#include "tst_bookmarks.h"
+#include "tst_searchjob.h"
+#include "tst_searchpanel.h"
 
 
 int main(int argc, char** argv)
 {
-   QCoreApplication app(argc, argv);
+   QApplication app(argc, argv);
 
    int status = 0;
    auto ASSERT_TEST = [&status, argc, argv](QObject* obj) {
@@ -48,6 +54,12 @@ int main(int argc, char** argv)
    ASSERT_TEST(new TestSyntheticSweep());
    ASSERT_TEST(new TestLoaderFormat());
    ASSERT_TEST(new TestAsyncLogLoader());
+   ASSERT_TEST(new TestFrameSearch());
+   ASSERT_TEST(new TestSignalSearch());
+   ASSERT_TEST(new TestJumpToTime());
+   ASSERT_TEST(new TestBookmarks());
+   ASSERT_TEST(new TestSearchJob());
+   ASSERT_TEST(new TestSearchPanel());
 
    return status;
 }

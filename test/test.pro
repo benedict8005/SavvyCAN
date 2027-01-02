@@ -22,7 +22,13 @@ SOURCES += \
     ../ingest/csvparser.cpp \
     ../ingest/gvretparser.cpp \
     ../ingest/logreader.cpp \
-    ../ingest/asynclogloader.cpp
+    ../ingest/asynclogloader.cpp \
+    ../search/framesearch.cpp \
+    ../search/bookmarks.cpp \
+    ../search/searchjob.cpp \
+    ../search/searchpanel.cpp \
+    ../dbc/dbc_classes.cpp \
+    ../dbc/dbchandler.cpp
 
 
 #HEADERS += \
@@ -50,6 +56,12 @@ HEADERS += \
     tst_largelog.h \
     tst_syntheticsweep.h \
     tst_asynclogloader.h \
+    tst_framesearch.h \
+    tst_signalsearch.h \
+    tst_jumptotime.h \
+    tst_bookmarks.h \
+    tst_searchjob.h \
+    tst_searchpanel.h \
     ../ingest/logformat.h \
     ../ingest/candumpparser.h \
     ../ingest/ascparser.h \
@@ -58,6 +70,12 @@ HEADERS += \
     ../ingest/gvretparser.h \
     ../ingest/logreader.h \
     ../ingest/asynclogloader.h \
+    ../search/framesearch.h \
+    ../search/bookmarks.h \
+    ../search/searchjob.h \
+    ../search/searchpanel.h \
+    ../dbc/dbc_classes.h \
+    ../dbc/dbchandler.h \
     ../blfhandler.h \
     ../framefileio.h \
     ../pcaplite.h \
